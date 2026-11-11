@@ -102,6 +102,17 @@ fn normalize_path(p: &Path) -> PathBuf {
     normalized
 }
 
+const JS_EXTENSIONS: [&str; 4] = ["js", "jsx", "ts", "tsx"];
+
+/// Only `./x` and `../x` style specifiers name a file relative to the importer; anything else
+/// is a package or project-rooted path and must not pick up directory indexes.
+fn is_relative_specifier(import: &Path) -> bool {
+    import
+        .components()
+        .next()
+        .is_some_and(|c| matches!(c, Component::CurDir | Component::ParentDir))
+}
+
 fn is_jslike(path: &Path) -> bool {
     path.extension()
         .and_then(OsStr::to_str)
@@ -121,23 +132,59 @@ impl ForgeResolver {
         self.modules.len() - 1
     }
 
-    /// Find the module `path` names, with or without a JS/TS extension. A module may be its own
-    /// match: importing oneself is legal JavaScript.
-    fn search_normalized(&self, path: &Path) -> Option<usize> {
+    /// Look up `path` among the known modules, with or without a JS/TS extension. A module may
+    /// be its own match: importing oneself is legal JavaScript.
+    ///
+    /// When `relative` is set (the import was written `./x` or `../x`), two Node-style
+    /// fallbacks are tried after the exact and extension-swapped matches, so a file always
+    /// wins over a directory of the same name:
+    /// * dotted file names, `./a.service` -> `a.service.ts`
+    /// * directory indexes, `./resolvers` -> `resolvers/index.js`
+    fn search_normalized(&self, path: &Path, relative: bool) -> Option<usize> {
         let path = normalize_path(path);
         // only resolve files with no extension if the import doesn't have one or is a [jt]sx? file
         let by_stem = path.extension().is_none() || is_jslike(&path);
         let path_no_extension = path.with_extension("");
-        self.modules
+        let direct = self
+            .modules
             .iter()
             .zip(&self.no_ext)
             .position(|(modpath, no_ext)| {
                 *modpath == path || (by_stem && *no_ext == path_no_extension)
-            })
+            });
+        if direct.is_some() || !relative {
+            return direct;
+        }
+        self.search_dotted_name(&path)
+            .or_else(|| self.search_directory_index(&path))
+    }
+
+    /// `a.service` -> `a.service.{js,jsx,ts,tsx}`.
+    fn search_dotted_name(&self, path: &Path) -> Option<usize> {
+        JS_EXTENSIONS.iter().find_map(|ext| {
+            let mut candidate = path.as_os_str().to_owned();
+            candidate.push(".");
+            candidate.push(ext);
+            let candidate = PathBuf::from(candidate);
+            self.modules
+                .iter()
+                .position(|modpath| *modpath == candidate)
+        })
+    }
+
+    /// `resolvers` -> `resolvers/index.{js,jsx,ts,tsx}`.
+    fn search_directory_index(&self, path: &Path) -> Option<usize> {
+        JS_EXTENSIONS.iter().find_map(|ext| {
+            let candidate = path.join(format!("index.{ext}"));
+            self.modules
+                .iter()
+                .position(|modpath| *modpath == candidate)
+        })
     }
 
     fn resolve_import_path(&self, module: usize, import: &Path) -> Result<usize, Error> {
         let current_file = self.modules.get(module).ok_or(Error::InvalidId(module))?;
+        let relative = is_relative_specifier(import);
         let target = import_target(
             current_file,
             import.to_str().unwrap_or_default(),
@@ -151,7 +198,7 @@ impl ForgeResolver {
         };
         match target {
             Some(target) => self
-                .search_normalized(&target)
+                .search_normalized(&target, relative)
                 .ok_or_else(|| unknown(vec![target])),
             None => Err(unknown(vec![])),
         }
@@ -295,6 +342,60 @@ impl error::Error for Error {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn resolver_with(modules: &[&str]) -> ForgeResolver {
+        let mut file_resolver = ForgeResolver::with_sourceroot("src");
+        for module in modules {
+            file_resolver.add_module(module);
+        }
+        file_resolver
+    }
+
+    #[test]
+    fn relative_directory_import_resolves_to_its_index() {
+        let resolver = resolver_with(&["src/index.js", "src/resolvers/index.ts"]);
+        assert_eq!(resolver.resolve_import(0, "./resolvers").unwrap(), 1);
+        assert_eq!(resolver.resolve_import(0, "./resolvers/").unwrap(), 1);
+    }
+
+    #[test]
+    fn relative_import_of_a_dotted_file_name_resolves() {
+        let resolver = resolver_with(&["src/index.ts", "src/a.service.ts", "src/b.module.js"]);
+        assert_eq!(resolver.resolve_import(0, "./a.service").unwrap(), 1);
+        assert_eq!(resolver.resolve_import(0, "./b.module").unwrap(), 2);
+    }
+
+    #[test]
+    fn parent_directory_import_resolves_to_its_index() {
+        let resolver = resolver_with(&["src/deep/index.js", "src/shared/index.js"]);
+        assert_eq!(resolver.resolve_import(0, "../shared").unwrap(), 1);
+    }
+
+    #[test]
+    fn file_is_preferred_over_directory_index() {
+        let resolver =
+            resolver_with(&["src/index.js", "src/resolvers/index.js", "src/resolvers.js"]);
+        assert_eq!(resolver.resolve_import(0, "./resolvers").unwrap(), 2);
+    }
+
+    #[test]
+    fn bare_specifier_does_not_resolve_to_a_directory_index() {
+        let resolver = resolver_with(&["src/index.js", "src/resolvers/index.js"]);
+        assert!(resolver.resolve_import(0, "resolvers").is_err());
+    }
+
+    #[test]
+    fn directory_without_an_index_does_not_resolve() {
+        let resolver = resolver_with(&["src/index.js", "src/resolvers/main.js"]);
+        assert!(resolver.resolve_import(0, "./resolvers").is_err());
+    }
+
+    #[test]
+    fn existing_extension_swapping_still_resolves() {
+        let resolver = resolver_with(&["src/index.js", "src/util.ts"]);
+        assert_eq!(resolver.resolve_import(0, "./util").unwrap(), 1);
+        assert_eq!(resolver.resolve_import(0, "./util.js").unwrap(), 1);
+    }
 
     #[test]
     fn test_push() {
