@@ -34,6 +34,20 @@ Commands:
 
 Run `fsrt --help`, `fsrt remote --help`, or `fsrt remote <COMMAND> --help` for current options.
 
+### SQL injection
+
+The `sql-injection` scanner reports a query passed to `sql.prepare`,
+`sql.executeRaw` or `migrationRunner.enqueue` from `@forge/sql` when its text
+includes data an attacker can control: the payload of a resolver or other Forge
+invocation, storage and API reads, network responses, and rows returned by
+earlier queries. Values passed to `bindParams` are not part of the query text.
+It is disabled by default; select it explicitly, alone or with other scanners:
+
+```sh
+fsrt --scanners sql-injection ./my-forge-app
+fsrt --scanners secret,sql-injection ./my-forge-app
+```
+
 ### Secret logging
 
 The `secret-logging` scanner reports values returned by `getSecret` on the `kvs`
@@ -107,9 +121,10 @@ scanner's `TaintPolicy`: its sources, property reads (`property_taint`, and
 sink predicate (`is_violation`). A runner selects `TaintDataflow<MyPolicy>`,
 passes its configured policy from `Runner::dataflow`, and can reuse
 `visit_taint_call` for interprocedural traversal. Both this scanner and the
-existing prototype-pollution checker use that engine. A policy can also override the
-entry-argument, block-entry, unary, receiver-write and located-sink hooks, which do
-nothing by default; the defaults propagate
+existing prototype-pollution checker use that engine, as does the SQL-injection
+scanner (`crates/forge_analyzer/src/sql_injection.rs`), which also uses the
+policy's entry-argument, block-entry, unary, receiver-write and located-sink
+hooks; the defaults propagate
 taint conservatively. The predicate sees values before each instruction; only
 matching sink locations are retained for the diagnostic walk after analysis
 converges. Variable vectors are retained at block boundaries, rather than copied
