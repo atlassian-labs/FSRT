@@ -16,8 +16,8 @@ use crate::request::RouteText;
 /// matched only for GET requests.
 ///
 /// Residual risk, accepted: the project, board, service desk and space *lists* name
-/// containers the caller may not be allowed to browse. See `docs/authorization.md`
-/// for the one triaged true positive this hides.
+/// containers the caller may not be allowed to browse. The one triaged true
+/// positive this hides is `de.syracom.jira.grc` `getAllAudits`, a project search.
 const INSTANCE_METADATA: &[&str] = &[
     // Fields, issue types and issue metadata.
     "/rest/api/:v/field",
