@@ -34,6 +34,20 @@ Commands:
 
 Run `fsrt --help`, `fsrt remote --help`, or `fsrt remote <COMMAND> --help` for current options.
 
+### SQL injection
+
+The `sql-injection` scanner reports a query passed to `sql.prepare`,
+`sql.executeRaw` or `migrationRunner.enqueue` from `@forge/sql` when its text
+includes data an attacker can control: the payload of a resolver or other Forge
+invocation, storage and API reads, network responses, and rows returned by
+earlier queries. Values passed to `bindParams` are not part of the query text.
+It is disabled by default; select it explicitly, alone or with other scanners:
+
+```sh
+fsrt --scanners sql-injection ./my-forge-app
+fsrt --scanners secret,sql-injection ./my-forge-app
+```
+
 ### Secret logging
 
 The `secret-logging` scanner reports values returned by `getSecret` on the `kvs`

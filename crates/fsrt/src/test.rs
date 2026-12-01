@@ -252,6 +252,16 @@ pub(crate) fn scan_directory_test(
     scan_directory_test_with_args(forge_test_proj, args)
 }
 
+/// SQL injection only runs when selected, so SQL tests select it explicitly.
+fn scan_sql_injection_test(
+    forge_test_proj: MockForgeProject<'_>,
+) -> forge_analyzer::reporter::Report {
+    scan_directory_test_with_args(
+        forge_test_proj,
+        Args::parse_from(["fsrt", "--scanners", "sql-injection"]),
+    )
+}
+
 #[test]
 fn default_export_class_with_private_method_does_not_panic() {
     let test_forge_project = MockForgeProject::files_from_string(
@@ -313,6 +323,40 @@ fn scanners_parse_as_typed_list() {
             Scanner::SecretLogging,
             Scanner::Authentication,
         ]
+    );
+}
+
+#[test]
+fn opt_in_scanners_run_only_when_selected() {
+    let unselected = Args::parse_from(["fsrt"]);
+    for scanner in [Scanner::SecretLogging, Scanner::SqlInjection] {
+        assert!(!unselected.scanner_enabled(scanner), "{scanner:?}");
+    }
+    for scanner in [
+        Scanner::Authentication,
+        Scanner::Authorization,
+        Scanner::AuthHeader,
+        Scanner::Permission,
+        Scanner::Secret,
+        Scanner::RuntimeVersion,
+    ] {
+        assert!(unselected.scanner_enabled(scanner), "{scanner:?}");
+    }
+
+    let selected = Args::parse_from(["fsrt", "--scanners", "secret,sql-injection"]);
+    assert!(selected.scanner_enabled(Scanner::SqlInjection));
+    assert!(selected.scanner_enabled(Scanner::Secret));
+    assert!(!selected.scanner_enabled(Scanner::Authorization));
+}
+
+#[test]
+fn scanners_help_says_which_scanners_run_only_when_selected() {
+    let help = Args::command().render_long_help().to_string();
+    let help = help.split_whitespace().collect::<Vec<_>>().join(" ");
+
+    assert!(
+        help.contains("except secret-logging and sql-injection, which only run when selected"),
+        "{help}"
     );
 }
 
@@ -3319,7 +3363,7 @@ fn sql_injection_reports_direct_payload_interpolation() {
         }",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, 1));
     assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
@@ -3337,7 +3381,7 @@ fn sql_injection_accepts_literals_and_bound_values() {
         }",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, 0));
     assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
@@ -3360,7 +3404,7 @@ fn sql_injection_accepts_constant_query_variable_with_bound_parameter() {
         }",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, 0));
     assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
@@ -3379,7 +3423,7 @@ fn sql_injection_accepts_numeric_result_interpolation() {
         }",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, 0));
     assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
@@ -3405,7 +3449,7 @@ fn sql_injection_accepts_numeric_builtins_arithmetic_and_local_returns() {
         }",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, 0));
     assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
@@ -3420,7 +3464,7 @@ fn sql_injection_does_not_trust_string_conversion_or_shadowed_numeric_builtins()
             await sql.prepare(`SELECT * FROM users WHERE name = '${value}'`).execute();
         }",
     );
-    assert!(scan_directory_test(string_conversion).contains_sql_vuln(Severity::High, 1));
+    assert!(scan_sql_injection_test(string_conversion).contains_sql_vuln(Severity::High, 1));
 
     let shadowed_number = MockForgeProject::files_from_string(
         "// src/index.js
@@ -3433,7 +3477,7 @@ fn sql_injection_does_not_trust_string_conversion_or_shadowed_numeric_builtins()
             await sql.prepare(`SELECT * FROM users WHERE name = '${value}'`).execute();
         }",
     );
-    assert!(scan_directory_test(shadowed_number).contains_sql_vuln(Severity::High, 1));
+    assert!(scan_sql_injection_test(shadowed_number).contains_sql_vuln(Severity::High, 1));
 
     let shadowing_parameter = MockForgeProject::files_from_string(
         "// src/index.js
@@ -3446,7 +3490,7 @@ fn sql_injection_does_not_trust_string_conversion_or_shadowed_numeric_builtins()
             await sql.prepare(`SELECT * FROM users WHERE id = ${value}`).execute();
         }",
     );
-    assert!(scan_directory_test(shadowing_parameter).contains_sql_vuln(Severity::High, 1));
+    assert!(scan_sql_injection_test(shadowing_parameter).contains_sql_vuln(Severity::High, 1));
 
     let global_number = MockForgeProject::files_from_string(
         "// src/index.js
@@ -3459,7 +3503,7 @@ fn sql_injection_does_not_trust_string_conversion_or_shadowed_numeric_builtins()
             await sql.prepare(`SELECT * FROM users WHERE id = ${value}`).execute();
         }",
     );
-    assert!(scan_directory_test(global_number).contains_sql_vuln(Severity::High, 0));
+    assert!(scan_sql_injection_test(global_number).contains_sql_vuln(Severity::High, 0));
 }
 
 #[test]
@@ -3473,7 +3517,7 @@ fn sql_injection_reports_unresolved_dynamic_query_as_low() {
         }",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, unknown_sql_findings(1)));
     assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
@@ -3494,7 +3538,7 @@ fn sql_injection_tracks_local_function_arguments_and_returns() {
         }",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, 1));
     assert!(report.contains_sql_vuln(Severity::Low, 0));
     assert!(report.into_vulns().iter().any(|finding| {
@@ -3523,7 +3567,7 @@ fn sql_injection_tracks_payload_through_projected_object_arguments() {
         export const run = resolver.getDefinitions();",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, 1));
     assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
@@ -3547,7 +3591,7 @@ fn sql_injection_accepts_numeric_result_through_deep_options() {
         export const run = resolver.getDefinitions();",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, 0));
     assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
@@ -3562,7 +3606,7 @@ fn sql_injection_ignores_transpiled_sql_calls_without_import_provenance() {
             await sql_1.default.executeRaw(GET_ROWS);
         }",
     );
-    let safe_report = scan_directory_test(safe);
+    let safe_report = scan_sql_injection_test(safe);
     assert!(safe_report.contains_sql_vuln(Severity::High, 0));
     assert!(safe_report.contains_sql_vuln(Severity::Low, 0));
 
@@ -3573,7 +3617,7 @@ fn sql_injection_ignores_transpiled_sql_calls_without_import_provenance() {
             await sql_1.default.executeRaw(`SELECT * FROM example WHERE id = '${payload.id}'`);
         }",
     );
-    let unsafe_report = scan_directory_test(unsafe_project);
+    let unsafe_report = scan_sql_injection_test(unsafe_project);
     // The module string is present in source, but this wrapper does not retain
     // confirmed import provenance in CallFacts, so both queries are ignored.
     assert!(unsafe_report.contains_sql_vuln(Severity::High, 0));
@@ -3592,7 +3636,7 @@ fn sql_injection_supports_esm_import_aliases() {
         }",
     );
 
-    assert!(scan_directory_test(project).contains_sql_vuln(Severity::High, 2));
+    assert!(scan_sql_injection_test(project).contains_sql_vuln(Severity::High, 2));
 }
 
 #[test]
@@ -3623,7 +3667,7 @@ fn sql_injection_only_flags_unbound_limit_and_offset_in_mixed_query() {
         }",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, 1));
     assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
@@ -3638,7 +3682,7 @@ fn sql_injection_does_not_match_confirmed_other_sql_package() {
         }",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, 0));
     assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
@@ -3653,7 +3697,7 @@ fn sql_injection_treats_unclassified_entry_argument_as_unknown() {
         }",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, unknown_sql_findings(1)));
     assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
@@ -3669,7 +3713,7 @@ fn sql_injection_treats_api_and_storage_results_as_untrusted() {
             await sql.executeRaw(`SELECT * FROM issues WHERE summary = '${response.summary}'`);
         }",
     );
-    let api_report = scan_directory_test(api_project);
+    let api_report = scan_sql_injection_test(api_project);
     assert!(api_report.contains_sql_vuln(Severity::High, 1));
 
     let storage_project = MockForgeProject::files_from_string(
@@ -3681,7 +3725,7 @@ fn sql_injection_treats_api_and_storage_results_as_untrusted() {
             await sql.executeRaw(`SELECT * FROM users WHERE ${filter}`);
         }",
     );
-    let storage_report = scan_directory_test(storage_project);
+    let storage_report = scan_sql_injection_test(storage_project);
     assert!(storage_report.contains_sql_vuln(Severity::High, 1));
 }
 
@@ -3698,7 +3742,7 @@ fn sql_injection_tracks_destructuring_and_containers() {
         }",
     );
 
-    assert!(scan_directory_test(project).contains_sql_vuln(Severity::High, 1));
+    assert!(scan_sql_injection_test(project).contains_sql_vuln(Severity::High, 1));
 }
 
 #[test]
@@ -3715,7 +3759,7 @@ fn sql_injection_joins_trusted_and_untrusted_branches() {
         }",
     );
 
-    assert!(scan_directory_test(project).contains_sql_vuln(Severity::High, 1));
+    assert!(scan_sql_injection_test(project).contains_sql_vuln(Severity::High, 1));
 }
 
 #[test]
@@ -3734,7 +3778,7 @@ fn sql_injection_reports_dynamic_branch_alternatives() {
         }",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     let finding = report
         .into_vulns()
         .iter()
@@ -3756,7 +3800,7 @@ fn sql_injection_renders_an_array_literal_in_the_query_as_a_list() {
         }",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     let finding = report
         .into_vulns()
         .iter()
@@ -3781,7 +3825,7 @@ fn sql_injection_uses_strong_updates_for_definite_assignments() {
         }",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.has_no_vulns(), "{:#?}", report.into_vulns());
 }
 
@@ -3800,7 +3844,7 @@ fn sql_injection_preserves_constant_structure_across_local_arguments() {
         }",
     );
 
-    assert!(scan_directory_test(project).has_no_vulns());
+    assert!(scan_sql_injection_test(project).has_no_vulns());
 }
 
 #[test]
@@ -3823,7 +3867,7 @@ fn sql_injection_resolves_cross_file_module_constants() {
         }",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.has_no_vulns(), "{:#?}", report.into_vulns());
 }
 
@@ -3851,7 +3895,7 @@ fn sql_injection_tracks_transformed_payload_through_cross_file_helpers() {
         export const run = resolver.getDefinitions();",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(
         report.contains_sql_vuln(Severity::High, 1),
         "{:#?}",
@@ -3875,7 +3919,7 @@ fn sql_injection_tracks_storage_read_variants() {
         }",
     );
 
-    assert!(scan_directory_test(project).contains_sql_vuln(Severity::High, 2));
+    assert!(scan_sql_injection_test(project).contains_sql_vuln(Severity::High, 2));
 }
 
 #[test]
@@ -3888,7 +3932,7 @@ fn sql_injection_checks_migration_runner_query_argument() {
         }",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, 1));
 }
 
@@ -3904,7 +3948,7 @@ fn sql_injection_tracks_concatenation_aliases_and_string_transformations() {
         }",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, 1));
 }
 
@@ -3919,7 +3963,7 @@ fn sql_injection_accepts_ir_proven_constant_alternatives() {
         }",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, 0));
     assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
@@ -3948,7 +3992,7 @@ fn sql_injection_preserves_fixed_structure_separately_from_returned_parameters()
         }",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, 0));
     assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
@@ -3975,7 +4019,7 @@ fn sql_injection_rejects_untrusted_text_in_returned_structural_fragment() {
         }",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, 1));
     assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
@@ -4000,7 +4044,7 @@ fn sql_injection_accepts_exact_array_and_set_identifier_allowlists() {
         }",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, 0));
     assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
@@ -4020,7 +4064,7 @@ fn sql_injection_accepts_allowlisted_destructured_default_binding() {
             await search(payload);
         }",
     );
-    assert!(scan_directory_test(allowlisted).contains_sql_vuln(Severity::High, 0));
+    assert!(scan_sql_injection_test(allowlisted).contains_sql_vuln(Severity::High, 0));
 
     let unguarded = MockForgeProject::files_from_string(
         "// src/index.js
@@ -4033,7 +4077,7 @@ fn sql_injection_accepts_allowlisted_destructured_default_binding() {
             await search(payload);
         }",
     );
-    assert!(scan_directory_test(unguarded).contains_sql_vuln(Severity::High, 1));
+    assert!(scan_sql_injection_test(unguarded).contains_sql_vuln(Severity::High, 1));
 }
 
 #[test]
@@ -4047,7 +4091,7 @@ fn sql_injection_adds_pushed_values_beside_a_numeric_length() {
             await sql.prepare(`SELECT 1 FROM t WHERE ${clauses.join(' AND ')} LIMIT ${clauses.length}`).execute();
         }",
     );
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, 1), "{report:#?}");
 
     let length_only = MockForgeProject::files_from_string(
@@ -4059,7 +4103,7 @@ fn sql_injection_adds_pushed_values_beside_a_numeric_length() {
             await sql.prepare(`SELECT 1 FROM t WHERE a = $${params.length}`).execute();
         }",
     );
-    assert!(scan_directory_test(length_only).contains_sql_vuln(Severity::High, 0));
+    assert!(scan_sql_injection_test(length_only).contains_sql_vuln(Severity::High, 0));
 }
 
 #[test]
@@ -4076,7 +4120,7 @@ fn sql_injection_rejects_dynamic_or_shadowed_identifier_allowlists() {
             await sql.prepare(`SELECT * FROM users ORDER BY ${payload.column}`).execute();
         }",
     );
-    assert!(scan_directory_test(dynamic_allowlist).contains_sql_vuln(Severity::High, 1));
+    assert!(scan_sql_injection_test(dynamic_allowlist).contains_sql_vuln(Severity::High, 1));
 
     let shadowed_set = MockForgeProject::files_from_string(
         "// src/index.js
@@ -4092,7 +4136,7 @@ fn sql_injection_rejects_dynamic_or_shadowed_identifier_allowlists() {
             await sql.prepare(`SELECT * FROM users ORDER BY ${payload.column}`).execute();
         }",
     );
-    assert!(scan_directory_test(shadowed_set).contains_sql_vuln(Severity::High, 1));
+    assert!(scan_sql_injection_test(shadowed_set).contains_sql_vuln(Severity::High, 1));
 
     let reassigned_after_check = MockForgeProject::files_from_string(
         "// src/index.js
@@ -4107,7 +4151,7 @@ fn sql_injection_rejects_dynamic_or_shadowed_identifier_allowlists() {
             await sql.prepare(`SELECT * FROM users ORDER BY ${column}`).execute();
         }",
     );
-    assert!(scan_directory_test(reassigned_after_check).contains_sql_vuln(Severity::High, 1));
+    assert!(scan_sql_injection_test(reassigned_after_check).contains_sql_vuln(Severity::High, 1));
 }
 
 #[test]
@@ -4143,7 +4187,7 @@ fn sql_injection_accepts_literal_placeholder_list_generation() {
         }",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, 0));
     assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
@@ -4170,7 +4214,7 @@ fn sql_injection_accepts_local_array_length_for_placeholder_indexes() {
         }",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, 0));
     assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
@@ -4184,7 +4228,7 @@ fn sql_injection_does_not_trust_unproven_length_properties() {
             await sql.prepare(`SELECT * FROM users LIMIT ${payload.length}`).execute();
         }",
     );
-    assert!(scan_directory_test(payload_property).contains_sql_vuln(Severity::High, 1));
+    assert!(scan_sql_injection_test(payload_property).contains_sql_vuln(Severity::High, 1));
 
     let object_property = MockForgeProject::files_from_string(
         "// src/index.js
@@ -4194,7 +4238,7 @@ fn sql_injection_does_not_trust_unproven_length_properties() {
             await sql.prepare(`SELECT * FROM users LIMIT ${options.length}`).execute();
         }",
     );
-    assert!(scan_directory_test(object_property).contains_sql_vuln(Severity::High, 1));
+    assert!(scan_sql_injection_test(object_property).contains_sql_vuln(Severity::High, 1));
 
     let reassigned_array = MockForgeProject::files_from_string(
         "// src/index.js
@@ -4205,7 +4249,7 @@ fn sql_injection_does_not_trust_unproven_length_properties() {
             await sql.prepare(`SELECT * FROM users LIMIT ${params.length}`).execute();
         }",
     );
-    assert!(scan_directory_test(reassigned_array).contains_sql_vuln(Severity::High, 1));
+    assert!(scan_sql_injection_test(reassigned_array).contains_sql_vuln(Severity::High, 1));
 }
 
 #[test]
@@ -4218,7 +4262,7 @@ fn sql_injection_rejects_dynamic_placeholder_tokens_separators_and_constructors(
             await sql.prepare(`SELECT * FROM users WHERE id IN (${placeholders})`).execute();
         }",
     );
-    assert!(scan_directory_test(dynamic_token).contains_sql_vuln(Severity::High, 1));
+    assert!(scan_sql_injection_test(dynamic_token).contains_sql_vuln(Severity::High, 1));
 
     let dynamic_separator = MockForgeProject::files_from_string(
         "// src/index.js
@@ -4228,7 +4272,7 @@ fn sql_injection_rejects_dynamic_placeholder_tokens_separators_and_constructors(
             await sql.prepare(`SELECT * FROM users WHERE id IN (${placeholders})`).execute();
         }",
     );
-    assert!(scan_directory_test(dynamic_separator).contains_sql_vuln(Severity::High, 1));
+    assert!(scan_sql_injection_test(dynamic_separator).contains_sql_vuln(Severity::High, 1));
 
     let mutated_sequence = MockForgeProject::files_from_string(
         "// src/index.js
@@ -4240,7 +4284,7 @@ fn sql_injection_rejects_dynamic_placeholder_tokens_separators_and_constructors(
                 .execute();
         }",
     );
-    assert!(scan_directory_test(mutated_sequence).contains_sql_vuln(Severity::High, 1));
+    assert!(scan_sql_injection_test(mutated_sequence).contains_sql_vuln(Severity::High, 1));
 
     let filtered_values = MockForgeProject::files_from_string(
         "// src/index.js
@@ -4250,7 +4294,7 @@ fn sql_injection_rejects_dynamic_placeholder_tokens_separators_and_constructors(
             await sql.prepare(`SELECT * FROM users WHERE id IN (${values})`).execute();
         }",
     );
-    let report = scan_directory_test(filtered_values);
+    let report = scan_sql_injection_test(filtered_values);
     assert!(report.contains_sql_vuln(Severity::High, unknown_sql_findings(1)));
     assert!(report.contains_sql_vuln(Severity::Low, 0));
 
@@ -4265,7 +4309,7 @@ fn sql_injection_rejects_dynamic_placeholder_tokens_separators_and_constructors(
             await sql.prepare(`SELECT * FROM users WHERE id IN (${placeholders})`).execute();
         }",
     );
-    let report = scan_directory_test(shadowed_array);
+    let report = scan_sql_injection_test(shadowed_array);
     assert!(report.contains_sql_vuln(Severity::High, 1));
 }
 
@@ -4280,7 +4324,7 @@ fn sql_injection_reports_each_distinct_sink_location_once() {
         }",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, 2));
 }
 
@@ -4294,7 +4338,7 @@ fn sql_injection_ignores_unsupported_execute_api() {
         }",
     );
 
-    assert!(scan_directory_test(project).has_no_vulns());
+    assert!(scan_sql_injection_test(project).has_no_vulns());
 }
 
 #[test]
@@ -4310,6 +4354,13 @@ fn sql_injection_scanner_respects_scanner_selection() {
     let secret_args = Args::parse_from(["fsrt", "--scanners", "secret"]);
     assert!(scan_directory_test_with_args(project.clone(), secret_args).has_no_vulns());
 
+    let default_report = scan_directory_test(project.clone());
+    assert!(
+        default_report.contains_sql_vuln(Severity::High, 0)
+            && default_report.contains_sql_vuln(Severity::Low, 0),
+        "a scan with no scanner selected must not run SQL injection: {default_report:#?}"
+    );
+
     let sql_args = Args::parse_from(["fsrt", "--scanners", "sql-injection"]);
     assert!(scan_directory_test_with_args(project, sql_args).contains_sql_vuln(Severity::High, 1));
 }
@@ -4324,7 +4375,7 @@ fn sql_injection_report_contains_sink_query_and_cwe() {
         }",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     let finding = report
         .into_vulns()
         .iter()
@@ -4361,7 +4412,7 @@ fn sql_injection_isolates_resolver_callbacks_and_merges_sink_origins() {
         export const run = resolver.getDefinitions();",
     );
 
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, 1));
     assert!(report.contains_sql_vuln(Severity::Low, 0));
     assert!(report.into_vulns().iter().any(|finding| {
@@ -4381,7 +4432,7 @@ fn sql_injection_tracks_request_and_external_response_reads() {
             await sql.prepare(`DELETE FROM users WHERE id = ${body.id}`);
         }",
     );
-    assert!(scan_directory_test(request).contains_sql_vuln(Severity::High, 1));
+    assert!(scan_sql_injection_test(request).contains_sql_vuln(Severity::High, 1));
 
     let network = MockForgeProject::files_from_string(
         "// src/index.js
@@ -4392,7 +4443,7 @@ fn sql_injection_tracks_request_and_external_response_reads() {
             await sql.executeRaw(`SELECT * FROM users WHERE id = ${body.id}`);
         }",
     );
-    let report = scan_directory_test(network);
+    let report = scan_sql_injection_test(network);
     assert!(report.contains_sql_vuln(Severity::High, 1));
 }
 
@@ -4410,7 +4461,7 @@ fn sql_injection_tracks_api_sources_through_local_returns() {
             await sql.executeRaw(`SELECT * FROM issues WHERE summary = '${await getSummary()}'`);
         }",
     );
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, 1));
     assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
@@ -4425,7 +4476,7 @@ fn sql_injection_tracks_prepared_statement_results() {
             await sql.executeRaw(`SELECT * FROM audit WHERE actor = '${rows[0].name}'`);
         }",
     );
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, 1));
 }
 
@@ -4439,7 +4490,7 @@ fn sql_injection_reports_unresolved_computed_properties_as_low() {
             await sql.executeRaw(`SELECT * FROM users ${fragment}`);
         }",
     );
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, unknown_sql_findings(1)));
     assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
@@ -4456,7 +4507,7 @@ fn sql_injection_does_not_match_proven_local_receiver() {
             await sql.executeRaw(`not SQL ${payload.id}`);
         }",
     );
-    assert!(scan_directory_test(project).has_no_vulns());
+    assert!(scan_sql_injection_test(project).has_no_vulns());
 }
 
 #[test]
@@ -4468,7 +4519,7 @@ fn sql_injection_ignores_migration_id_argument() {
             migrationRunner.enqueue(payload.id, 'CREATE TABLE users (id INT)');
         }",
     );
-    assert!(scan_directory_test(project).has_no_vulns());
+    assert!(scan_sql_injection_test(project).has_no_vulns());
 }
 
 // -----------------------------------------------------------------------------
@@ -4838,7 +4889,7 @@ fn sql_injection_tracks_returned_api_data_through_wrapped_fields() {
             await sql.executeRaw(`SELECT ${result.fragment}`);
         }",
     );
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, 1), "{report:#?}");
 }
 
@@ -4855,7 +4906,7 @@ fn sql_injection_reports_the_last_assigned_untrusted_value() {
             await sql.prepare(`SELECT ${fragment}`);
         }",
     );
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, 1));
 }
 
@@ -4871,7 +4922,7 @@ fn sql_injection_numeric_provenance_does_not_promote_unknown_sql_to_high() {
             await sql.prepare(`SELECT ${payload.column} LIMIT ${limit}`);
         }",
     );
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::Low, 0), "{report:#?}");
     assert!(
         report.contains_sql_vuln(Severity::High, 1 + unknown_sql_findings(1)),
@@ -4899,7 +4950,7 @@ fn sql_injection_tracks_payload_through_cross_file_projected_arguments() {
             return `SELECT ${values.join(',')}`;
         }",
     );
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, 1), "{report:#?}");
 }
 
@@ -4917,7 +4968,7 @@ fn sql_injection_reports_either_untrusted_branch_alternative() {
             await sql.prepare(identity(fragment));
         }",
     );
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     assert!(report.contains_sql_vuln(Severity::High, 1), "{report:#?}");
 }
 
@@ -4939,7 +4990,7 @@ fn sql_injection_reports_concatenation_of_many_sources() {
             .join(" + "),
     );
     source.push_str(");\n}");
-    let report = scan_directory_test(MockForgeProject::files_from_string(&source));
+    let report = scan_sql_injection_test(MockForgeProject::files_from_string(&source));
     assert!(report.contains_sql_vuln(Severity::High, 1), "{report:#?}");
 }
 
@@ -4956,7 +5007,7 @@ fn sql_injection_recursive_returns_reach_a_bounded_fixed_point() {
             await sql.prepare(recurse(payload.query, true));
         }",
     );
-    let report = scan_directory_test(project);
+    let report = scan_sql_injection_test(project);
     // The solver follows the recursive return, so the payload reaches the sink.
     assert!(report.contains_sql_vuln(Severity::High, 1), "{report:#?}");
 }

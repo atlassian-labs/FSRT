@@ -68,7 +68,7 @@ enum Scanner {
 impl Scanner {
     /// Opt-in scanners only run when selected with `--scanners`.
     fn enabled_by_default(self) -> bool {
-        !matches!(self, Self::SecretLogging)
+        !matches!(self, Self::SecretLogging | Self::SqlInjection)
     }
 }
 
@@ -147,7 +147,7 @@ pub struct Args {
     cached_permissions_path: Option<PathBuf>,
 
     /// Comma separated list of scanners to enable. Defaults to all of them except
-    /// secret-logging, which only runs when selected.
+    /// secret-logging and sql-injection, which only run when selected.
     #[arg(long, value_delimiter = ',')]
     scanners: Vec<Scanner>,
 
