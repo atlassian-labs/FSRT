@@ -13,6 +13,7 @@ use swc_core::common::sync::Lrc;
 use swc_core::common::{FileName, SourceFile, SourceMap};
 use time::{Date, Month};
 
+mod arbitrary_code_execution;
 mod call_chains;
 mod call_facts;
 mod captured_values;
@@ -44,6 +45,8 @@ trait ReportExt {
     fn contains_api_token_vuln(&self, expected_len: usize) -> bool;
 
     fn contains_container_token_vuln(&self, expected_len: usize) -> bool;
+
+    fn contains_arbitrary_code_execution_vuln(&self, expected_len: usize) -> bool;
 
     fn contains_sql_vuln(&self, severity: Severity, expected_len: usize) -> bool;
 }
@@ -77,6 +80,18 @@ impl ReportExt for Report {
         self.into_vulns()
             .iter()
             .filter(|vuln| vuln.check_name() == "ATLASSIAN_CONTAINER_TOKEN")
+            .count()
+            == expected_len
+    }
+
+    #[inline]
+    fn contains_arbitrary_code_execution_vuln(&self, expected_len: usize) -> bool {
+        self.into_vulns()
+            .iter()
+            .filter(|vuln| {
+                vuln.check_name()
+                    .starts_with("Custom-Check-Arbitrary-Code-Execution-")
+            })
             .count()
             == expected_len
     }
@@ -310,7 +325,7 @@ fn scanners_parse_as_typed_list() {
     let args = Args::try_parse_from([
         "fsrt",
         "--scanners",
-        "secret,auth-header,secret-logging",
+        "secret,auth-header,secret-logging,arbitrary-code-execution",
         "--scanners",
         "authentication",
     ])
@@ -322,6 +337,7 @@ fn scanners_parse_as_typed_list() {
             Scanner::Secret,
             Scanner::AuthHeader,
             Scanner::SecretLogging,
+            Scanner::ArbitraryCodeExecution,
             Scanner::Authentication,
         ]
     );
@@ -356,7 +372,9 @@ fn scanners_help_says_which_scanners_run_only_when_selected() {
     let help = help.split_whitespace().collect::<Vec<_>>().join(" ");
 
     assert!(
-        help.contains("except secret-logging and sql-injection, which only run when selected"),
+        help.contains(
+            "except secret-logging, arbitrary-code-execution and sql-injection, which only run when selected"
+        ),
         "{help}"
     );
 }
@@ -373,6 +391,7 @@ fn scanners_help_lists_possible_values() {
         "permission",
         "secret",
         "secret-logging",
+        "arbitrary-code-execution",
         "sql-injection",
     ] {
         assert!(help.contains(scanner), "help omitted scanner {scanner}");
@@ -856,6 +875,83 @@ fn hardcoded_property_value_is_still_reported() {
         }",
     );
     assert!(report.contains_secret_vuln(1));
+}
+
+#[test]
+fn arbitrary_code_execution_dynamic_inputs() {
+    let test_forge_project = MockForgeProject::files_from_string(
+        "// src/index.js
+        import * as childProcess from 'node:child_process';
+        import { exec as runCommand, spawnSync } from 'child_process';
+        const { execFile, execSync, execFileSync, fork } = require('node:child_process');
+
+        export function run(input) {
+            eval(input);
+            new Function(input);
+            new AsyncFunction(input);
+            runCommand(input);
+            childProcess.spawn(input);
+            spawnSync(input);
+            execFile(input);
+            execSync(input);
+            execFileSync(input);
+            fork(input);
+        }",
+    );
+
+    let scan_result = scan_directory_test_with_args(
+        test_forge_project,
+        Args::parse_from(["fsrt", "--scanners", "arbitrary-code-execution"]),
+    );
+    assert!(scan_result.contains_arbitrary_code_execution_vuln(10));
+    assert!(scan_result.contains_vulns(10));
+}
+
+#[test]
+fn arbitrary_code_execution_commonjs_and_computed_member() {
+    let test_forge_project = MockForgeProject::files_from_string(
+        "// src/index.js
+        const childProcess = require('child_process');
+
+        export function run(input) {
+            childProcess['exec'](input.command);
+            require('node:child_process').spawn(input.command, input.args);
+            globalThis.eval(input.source);
+        }",
+    );
+
+    let scan_result = scan_directory_test_with_args(
+        test_forge_project,
+        Args::parse_from(["fsrt", "--scanners", "arbitrary-code-execution"]),
+    );
+    assert!(scan_result.contains_arbitrary_code_execution_vuln(3));
+    assert!(scan_result.contains_vulns(3));
+}
+
+#[test]
+fn arbitrary_code_execution_ignores_static_inputs_and_unrelated_methods() {
+    let test_forge_project = MockForgeProject::files_from_string(
+        "// src/index.js
+        import { exec, spawn } from 'node:child_process';
+        const body = 'return ' + '1';
+        const command = `printf ok`;
+
+        export function run(input) {
+            eval('1');
+            new Function('value', body);
+            new AsyncFunction(`return 1`);
+            exec(command);
+            spawn('printf', ['ok']);
+            const localRunner = { spawn(value) { return value; } };
+            localRunner.spawn(input);
+        }",
+    );
+
+    let scan_result = scan_directory_test_with_args(
+        test_forge_project,
+        Args::parse_from(["fsrt", "--scanners", "arbitrary-code-execution"]),
+    );
+    assert!(scan_result.has_no_vulns());
 }
 
 #[test]

@@ -32,6 +32,7 @@ use tracing_subscriber::{EnvFilter, prelude::*};
 use tracing_tree::HierarchicalLayer;
 
 use forge_analyzer::{
+    arbitrary_code_execution::ArbitraryCodeExecutionChecker,
     checkers::{
         AuthHeaderChecker, AuthZChecker, AuthenticateChecker, DEFAULT_EXCLUDED_SECRET_SUFFIXES,
         DEFAULT_SECRET_SUFFIXES, ForgeRuntimeVersionPolicyChecker, PermissionChecker,
@@ -61,6 +62,7 @@ enum Scanner {
     Permission,
     Secret,
     SecretLogging,
+    ArbitraryCodeExecution,
     RuntimeVersion,
     SqlInjection,
 }
@@ -68,7 +70,10 @@ enum Scanner {
 impl Scanner {
     /// Opt-in scanners only run when selected with `--scanners`.
     fn enabled_by_default(self) -> bool {
-        !matches!(self, Self::SecretLogging | Self::SqlInjection)
+        !matches!(
+            self,
+            Self::SecretLogging | Self::ArbitraryCodeExecution | Self::SqlInjection
+        )
     }
 }
 
@@ -147,7 +152,8 @@ pub struct Args {
     cached_permissions_path: Option<PathBuf>,
 
     /// Comma separated list of scanners to enable. Defaults to all of them except
-    /// secret-logging and sql-injection, which only run when selected.
+    /// secret-logging, arbitrary-code-execution and sql-injection, which only
+    /// run when selected.
     #[arg(long, value_delimiter = ',')]
     scanners: Vec<Scanner>,
 
@@ -633,6 +639,8 @@ pub(crate) fn scan_directory<'a>(
     let run_auth_header_scanner = opts.scanner_enabled(Scanner::AuthHeader);
     let run_secret_scanner = opts.scanner_enabled(Scanner::Secret);
     let run_secret_logging_scanner = opts.scanner_enabled(Scanner::SecretLogging);
+    let run_arbitrary_code_execution_scanner =
+        opts.scanner_enabled(Scanner::ArbitraryCodeExecution);
     let run_sql_injection_scanner = opts.scanner_enabled(Scanner::SqlInjection)
         && SqlInjectionChecker::has_candidate_sinks(&proj.env);
     let scan_functions =
@@ -695,6 +703,8 @@ pub(crate) fn scan_directory<'a>(
         run_authentication_scanner.then(|| interpreters.create::<AuthenticateChecker>(true));
     let mut secret_logging_interp =
         run_secret_logging_scanner.then(|| interpreters.create::<SecretLoggingChecker>(false));
+    let mut arbitrary_code_execution_interp = run_arbitrary_code_execution_scanner
+        .then(|| interpreters.create::<ArbitraryCodeExecutionChecker>(false));
     // Auth-header checks handle uncalled bodies separately in the full-function pass.
     let mut auth_header_interp =
         run_auth_header_scanner.then(|| interpreters.create::<AuthHeaderChecker>(false));
@@ -709,6 +719,7 @@ pub(crate) fn scan_directory<'a>(
 
     let mut secret_logging_checker = SecretLoggingChecker::new(opts.secret_logging.suffixes());
     let mut auth_header_checker = AuthHeaderChecker::new();
+    let mut arbitrary_code_execution_checker = ArbitraryCodeExecutionChecker::new();
     let mut sql_checker = SqlInjectionChecker::new(std::sync::Arc::clone(&proj.sm));
 
     if run_secret_scanner
@@ -725,6 +736,16 @@ pub(crate) fn scan_directory<'a>(
     }
 
     for func in &proj.funcs {
+        if let Some(interp) = &mut arbitrary_code_execution_interp
+            && let Err(err) = interp.run_checker(
+                func.def_id,
+                &mut arbitrary_code_execution_checker,
+                func.path.clone(),
+                func.func_name.to_owned(),
+            )
+        {
+            warn!("error while running arbitrary code execution checker: {err}");
+        }
         if let Some(interp) = &mut secret_logging_interp
             && let Err(err) = interp.run_checker(
                 func.def_id,
@@ -851,6 +872,7 @@ pub(crate) fn scan_directory<'a>(
     reporter.add_vulnerabilities(secret_checker.into_vulns());
     reporter.add_vulnerabilities(secret_logging_checker.into_vulns());
     reporter.add_vulnerabilities(auth_header_checker.into_vulns());
+    reporter.add_vulnerabilities(arbitrary_code_execution_checker.into_vulns());
     reporter.add_vulnerabilities(sql_checker.into_vulns());
 
     if !run_permission_scanner {

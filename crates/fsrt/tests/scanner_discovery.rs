@@ -19,6 +19,7 @@ fn captured_help_advertises_parseable_scanner_choices() {
             "permission",
             "secret",
             "secret-logging",
+            "arbitrary-code-execution",
             "runtime-version",
             "sql-injection"
         ]
