@@ -693,6 +693,52 @@ fn storage_reads_are_not_a_source() {
 }
 
 #[test]
+fn a_storage_read_keyed_by_personal_data_is_not_a_source() {
+    assert_eq!(
+        kinds(&scan_with(
+            "import { kvs } from '@forge/kvs';
+            import Resolver from '@forge/resolver';
+            const resolver = new Resolver();
+            resolver.define('getUser', async ({ context }) => {
+                const prefs = await kvs.get(`prefs-${context.accountId}`);
+                console.log(prefs);
+            });
+            export const run = resolver.getDefinitions();",
+            function_manifest(),
+            &[],
+        )),
+        NONE
+    );
+}
+
+#[test]
+fn a_lookup_keyed_by_personal_data_returns_stored_content_not_the_key() {
+    for lookup in [
+        "cache.get(context.accountId)",
+        "cache.at(context.accountId)",
+    ] {
+        assert_eq!(
+            resolver_kinds(&format!(
+                "const cache = new Map(); const found = {lookup}; console.log(found);"
+            )),
+            NONE,
+            "{lookup}"
+        );
+    }
+}
+
+#[test]
+fn a_callback_may_mask_what_it_maps() {
+    assert_eq!(
+        resolver_kinds(
+            "const masked = [context.accountId].map((id) => id.replace(/./g, '*'));
+            console.log(masked);"
+        ),
+        NONE
+    );
+}
+
+#[test]
 fn every_console_method_of_secret_logging_is_a_sink_and_no_other() {
     for method in ["log", "info", "warn", "error", "debug"] {
         assert_eq!(
