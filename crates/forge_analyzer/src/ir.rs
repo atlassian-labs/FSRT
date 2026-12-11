@@ -130,7 +130,8 @@ impl ConsoleMethod {
         Self::ALL.into_iter().find(|method| method.name() == name)
     }
 
-    fn name(self) -> &'static str {
+    /// The method's name on `console`, such as `log`.
+    pub fn name(self) -> &'static str {
         match self {
             Self::Log => "log",
             Self::Info => "info",

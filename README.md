@@ -72,6 +72,64 @@ fsrt --scanners sql-injection ./my-forge-app
 fsrt --scanners secret,sql-injection ./my-forge-app
 ```
 
+### Personal data logging
+
+The `personal-data-logging` scanner reports personal data that reaches
+`console.log`, `console.info`, `console.warn`, `console.error` or
+`console.debug` (the same five methods as secret logging) from a source it
+knows, with severity Medium under "Requirement 6.0". It is disabled by default;
+select it explicitly, alone or with other scanners:
+
+```sh
+fsrt --scanners personal-data-logging ./my-forge-app
+fsrt --scanners secret-logging,personal-data-logging ./my-forge-app
+```
+
+It reports four kinds of personal data: a user's **name**, a user's **email**
+address, an Atlassian **account ID** and **user-generated content**. A kind is
+reported only when the value was read from a documented source by a documented
+path, never because a property has a personal-sounding name. Logging a whole
+object (a payload, a context, an event, an API response) is not reported, and
+neither is a value that carries no kind. `--personal-data-logging-kinds` limits
+the kinds that are reported; the default is all four.
+
+Not covered, on purpose:
+
+- **Usernames.** The old login name was removed from the Jira and Confluence
+  APIs in 2019, so there is no documented source. (A Confluence event field
+  called `username` holds an account ID and is reported as one.)
+- **Session IDs and other credentials.** They are secrets, and belong to the
+  secret-logging check, which reports at High.
+- **Values that may have been masked.** A value that passed through a call the
+  scanner cannot prove returns its content unchanged (`replace`, `slice`,
+  `split`, an encoder, a hash, or an imported or unresolved helper such as
+  `maskEmail(x)`) is not reported. The scanner does no masking analysis, so it
+  would rather miss a finding than report a value an app has already masked.
+- Reads from Forge storage (`kvs.get`), Confluence user objects, logged JQL,
+  thrown error messages and the `console.table`, `console.dir`, `console.trace`,
+  `console.assert` and `console.group` methods.
+
+The scanner reports personal data logged from code reachable from the app's
+manifest entry points. It does not promise full coverage of an app.
+
+#### Check names
+
+Each finding has a check name `Custom-Check-Personal-Data-Logging-<number>`.
+Partners dispute a finding by that name, so it is derived only from things that
+change when the finding changes: the file the console call is in (relative to
+the app's manifest directory), the name of the function it is in, the console
+method, the kind of personal data and an ordinal among the earlier findings of
+the same file, function, method and kind. The number is an FNV-1a 64-bit hash
+of those fields, so it is the same on every scan of the same code, wherever the
+app is unpacked and whichever Rust version built FSRT.
+
+Editing the logged text, reformatting, moving the statement within its function
+or adding unrelated code keeps the name. Renaming the function, moving or
+renaming the file, changing the console method, logging a different kind of
+personal data, and adding or removing an earlier finding of the same file,
+function, method and kind change it. One console call that logs two kinds is
+two findings, and one call reached from several entry points is one.
+
 ### Secret logging
 
 The `secret-logging` scanner reports values returned by `getSecret` on the `kvs`
