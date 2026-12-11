@@ -780,6 +780,37 @@ struct Lowerer<'cx> {
     curr_def: Option<DefId>,
 }
 
+/// Array and promise helpers that call their callback with a value derived
+/// from the receiver.
+#[derive(Clone, Copy)]
+enum CallbackHelper {
+    Map,
+    ForEach,
+    Filter,
+    Catch,
+}
+
+impl CallbackHelper {
+    fn from_method(name: &str) -> Option<Self> {
+        match name {
+            "map" => Some(Self::Map),
+            "forEach" => Some(Self::ForEach),
+            "filter" => Some(Self::Filter),
+            "catch" => Some(Self::Catch),
+            _ => None,
+        }
+    }
+}
+
+/// Whether the callback is an arrow or function expression with a body.
+fn is_callback_literal(callback: &Expr) -> bool {
+    match callback {
+        Expr::Arrow(_) => true,
+        Expr::Fn(function) => function.function.body.is_some(),
+        _ => false,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum PropPath {
     Def(DefId),
@@ -1859,20 +1890,9 @@ impl FunctionAnalyzer<'_> {
             ] = args
         {
             let value = self.lower_expr(obj, None);
-            let callback_operand = match &**callback {
-                Expr::Arrow(arrow) => self.lower_callback(&arrow.params, &arrow.body),
-                Expr::Fn(function) if function.function.body.is_some() => {
-                    let params = function
-                        .function
-                        .params
-                        .iter()
-                        .map(|param| param.pat.clone())
-                        .collect::<Vec<_>>();
-                    let body = BlockStmtOrExpr::BlockStmt(function.function.body.clone().unwrap());
-                    self.lower_callback(&params, &body)
-                }
-                _ => self.get_operand_for_call(callback),
-            };
+            let callback_operand = self
+                .lower_callback_literal(callback)
+                .unwrap_or_else(|| self.get_operand_for_call(callback));
             let props = normalize_callee_expr(callback.as_ref().into(), self.res, self.module);
             let args = smallvec::smallvec![value];
             let call = if let Some(intrinsic) = self.as_intrinsic(&props, None) {
@@ -1882,13 +1902,38 @@ impl FunctionAnalyzer<'_> {
             };
             return Operand::with_var(self.body.push_tmp(self.block, call, None));
         }
+        // Array and promise iteration helpers call a literal callback with the
+        // receiver's value, so a tracked value reaches the callback parameter
+        // and the callback's result reaches the value the helper returns.
+        if let CalleeRef::Expr(Expr::Member(MemberExpr {
+            obj,
+            prop: MemberProp::Ident(method),
+            ..
+        })) = callee
+            && let Some(helper) = CallbackHelper::from_method(&method.sym)
+            && let [
+                ExprOrSpread {
+                    expr: callback,
+                    spread: None,
+                },
+            ] = args
+            && is_callback_literal(callback)
+        {
+            let receiver = self.lower_expr(obj, None);
+            let callback_operand = self
+                .lower_callback_literal(callback)
+                .unwrap_or(Operand::UNDEF);
+            let call = Rvalue::Call(callback_operand, smallvec::smallvec![receiver.clone()]);
+            let result = Operand::with_var(self.body.push_tmp(self.block, call, None));
+            return match helper {
+                CallbackHelper::Map => result,
+                CallbackHelper::ForEach => Operand::UNDEF,
+                CallbackHelper::Filter | CallbackHelper::Catch => receiver,
+            };
+        }
         let props = normalize_callee_expr(callee, self.res, self.module);
         if let Some(&PropPath::Def(id)) = props.first()
-            && (self.res.is_imported_from(id, "@forge/ui").is_some_and(|imp| matches!(imp, ImportKind::Named(s) if *s == *"useState" || *s == *"useEffect")) || calls_method(callee, "then")
-                || calls_method(callee, "map")
-                || calls_method(callee, "foreach")
-                || calls_method(callee, "filter")
-                || calls_method(callee, "catch"))
+            && (self.res.is_imported_from(id, "@forge/ui").is_some_and(|imp| matches!(imp, ImportKind::Named(s) if *s == *"useState" || *s == *"useEffect")) || calls_method(callee, "then"))
                 && let [ExprOrSpread { expr, .. }] = args {
                     if let CalleeRef::Expr(Expr::Member(mem)) = callee
                         && let Expr::Call(inner_call) = &*mem.obj
@@ -1971,6 +2016,25 @@ impl FunctionAnalyzer<'_> {
         self.body.set_call_facts(location, facts);
         let res = self.body.push_tmp_spanned(self.block, call, None, span);
         Operand::with_var(res)
+    }
+
+    /// Lowers an arrow or function expression with a body to a closure, or
+    /// returns `None` for any other callback expression.
+    fn lower_callback_literal(&mut self, callback: &Expr) -> Option<Operand> {
+        match callback {
+            Expr::Arrow(arrow) => Some(self.lower_callback(&arrow.params, &arrow.body)),
+            Expr::Fn(function) => {
+                let body = function.function.body.clone()?;
+                let params = function
+                    .function
+                    .params
+                    .iter()
+                    .map(|param| param.pat.clone())
+                    .collect::<Vec<_>>();
+                Some(self.lower_callback(&params, &BlockStmtOrExpr::BlockStmt(body)))
+            }
+            _ => None,
+        }
     }
 
     fn lower_callback(&mut self, params: &[Pat], body: &BlockStmtOrExpr) -> Operand {
@@ -2706,11 +2770,11 @@ impl FunctionAnalyzer<'_> {
             // needs break/continue
             Stmt::ForIn(ForInStmt {
                 left, right, body, ..
-            }) => self.lower_loop(left, right, body),
+            }) => self.lower_loop(left, right, body, false),
             // needs break/continue
             Stmt::ForOf(ForOfStmt {
                 left, right, body, ..
-            }) => self.lower_loop(left, right, body),
+            }) => self.lower_loop(left, right, body, true),
             Stmt::Decl(decl) => match decl {
                 Decl::Class(_) => {}
                 Decl::Fn(_) => {}
@@ -2730,7 +2794,7 @@ impl FunctionAnalyzer<'_> {
         }
     }
 
-    fn lower_loop(&mut self, left: &ForHead, right: &Expr, body: &Stmt) {
+    fn lower_loop(&mut self, left: &ForHead, right: &Expr, body: &Stmt, binds_elements: bool) {
         // A workaround for the fact that these loops are not correctly lowered yet
         let (old_break, old_continue) = (self.break_target, self.continue_target);
         self.break_target = BasicBlockId(u32::MAX);
@@ -2739,7 +2803,11 @@ impl FunctionAnalyzer<'_> {
         // FIXME: don't assume loops are infinite
         let opnd = self.lower_expr(right, None);
         match left {
-            ForHead::VarDecl(var) => self.lower_var_decl(var),
+            // `for...of` binds each element of the iterated value; `for...in`
+            // binds its keys, which carry no element data.
+            ForHead::VarDecl(var) => {
+                self.lower_var_decl_with_element(var, binds_elements.then_some(&opnd))
+            }
             ForHead::Pat(pat) => self.bind_pats(pat, Rvalue::Read(opnd)),
             ForHead::UsingDecl(_) => {
                 //FIXME: investigate this case
@@ -2752,7 +2820,14 @@ impl FunctionAnalyzer<'_> {
     }
 
     fn lower_var_decl(&mut self, var: &VarDecl) {
+        self.lower_var_decl_with_element(var, None);
+    }
+
+    /// Lowers a declaration, binding declarators without an initializer to
+    /// `element` when it is given (the head of a `for...of` loop).
+    fn lower_var_decl_with_element(&mut self, var: &VarDecl, element: Option<&Operand>) {
         for decl in &var.decls {
+            let missing_init = || element.cloned().unwrap_or(Operand::UNDEF);
             if let Pat::Ident(id) = &decl.name {
                 let id = id.to_id();
                 let def = self.res.get_or_insert_sym(id, self.module);
@@ -2762,13 +2837,13 @@ impl FunctionAnalyzer<'_> {
                 let opnd = decl
                     .init
                     .as_deref()
-                    .map_or(Operand::UNDEF, |init| self.lower_expr(init, Some(def)));
+                    .map_or_else(missing_init, |init| self.lower_expr(init, Some(def)));
                 self.bind_pats(&decl.name, Rvalue::Read(opnd));
             } else {
                 let opnd = decl
                     .init
                     .as_deref()
-                    .map_or(Operand::UNDEF, |init| self.lower_expr(init, None));
+                    .map_or_else(missing_init, |init| self.lower_expr(init, None));
                 self.bind_pats(&decl.name, Rvalue::Read(opnd));
             }
         }
