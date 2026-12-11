@@ -12,7 +12,7 @@ use std::{
     sync::LazyLock,
 };
 
-use forge_file_resolver::{import_target, module_candidates};
+use forge_file_resolver::{import_target, is_relative_specifier, module_candidates};
 use regex::Regex;
 use tracing::{debug, warn};
 
@@ -78,7 +78,9 @@ fn readable_in_app(app_root: &Path, relative: &Path) -> bool {
 /// `app_dir` is the app directory as the scan was given it and `src_files` the files collected
 /// from `src/`, both in that form; the returned paths are in that form too. Imports are
 /// resolved with the rules of the file resolver, using `declared_packages` from `package.json`.
-/// A specifier that names a package, a file outside the app, a folder, a missing file, a file in
+/// A relative specifier also reaches a dotted file name (`./a.service` -> `a.service.ts`) and a
+/// folder's index (`./lib` -> `lib/index.js`), a file winning over a folder of the same name.
+/// A specifier that names a package, a file outside the app, a folder without an index, a missing file, a file in
 /// `node_modules` or a dot-directory, a minified `*.min.js` build, a link to a file outside the
 /// app, or a file under `src/` (collected by the walk of `src/` or not read on purpose) adds
 /// nothing.
@@ -119,7 +121,7 @@ pub(crate) fn collect_imported_files_outside_src(
             }
             // the file the resolver would pick: the first candidate that exists
             let mut found = None;
-            for candidate in module_candidates(target) {
+            for candidate in module_candidates(target, is_relative_specifier(specifier)) {
                 if seen.contains(&candidate) {
                     break;
                 }

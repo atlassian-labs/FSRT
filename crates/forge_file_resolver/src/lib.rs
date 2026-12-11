@@ -37,7 +37,6 @@ pub enum Error {
 #[derive(Debug, Clone)]
 pub struct ForgeResolver {
     modules: Vec<PathBuf>,
-    no_ext: Vec<PathBuf>,
     src: PathBuf,
     declared_packages: HashSet<String>,
 }
@@ -51,7 +50,6 @@ impl FileResolver for ForgeResolver {
         assert!(src.ends_with("src"));
         Self {
             src: normalize_path(src),
-            no_ext: Default::default(),
             modules: Default::default(),
             declared_packages: Default::default(),
         }
@@ -102,6 +100,15 @@ fn normalize_path(p: &Path) -> PathBuf {
     normalized
 }
 
+const JS_EXTENSIONS: [&str; 4] = ["js", "jsx", "ts", "tsx"];
+
+/// Whether `specifier` names a file relative to its importer (`./x`, `../x`, `.` or `..`).
+/// Anything else is a package or project-rooted path and must not pick up directory indexes or
+/// dotted file names.
+pub fn is_relative_specifier(specifier: &str) -> bool {
+    matches!(specifier, "." | "..") || specifier.starts_with("./") || specifier.starts_with("../")
+}
+
 fn is_jslike(path: &Path) -> bool {
     path.extension()
         .and_then(OsStr::to_str)
@@ -116,34 +123,23 @@ impl ForgeResolver {
 
     fn add_module_inner(&mut self, path: &Path) -> usize {
         let path = normalize_path(path);
-        self.no_ext.push(path.with_extension(""));
         self.modules.push(path);
         self.modules.len() - 1
     }
 
-    /// Find the module `path` names, with or without a JS/TS extension. A module may be its own
-    /// match: importing oneself is legal JavaScript.
-    fn search_normalized(&self, path: &Path) -> Option<usize> {
-        let path = normalize_path(path);
-        // only resolve files with no extension if the import doesn't have one or is a [jt]sx? file
-        let by_stem = path.extension().is_none() || is_jslike(&path);
-        let path_no_extension = path.with_extension("");
-        self.modules
+    /// The first of [`module_candidates`] for `path` that is a known module. A module may be
+    /// its own match: importing oneself is legal JavaScript.
+    fn search_normalized(&self, path: &Path, relative: bool) -> Option<usize> {
+        module_candidates(&normalize_path(path), relative)
             .iter()
-            .zip(&self.no_ext)
-            .position(|(modpath, no_ext)| {
-                *modpath == path || (by_stem && *no_ext == path_no_extension)
-            })
+            .find_map(|candidate| self.modules.iter().position(|module| module == candidate))
     }
 
     fn resolve_import_path(&self, module: usize, import: &Path) -> Result<usize, Error> {
         let current_file = self.modules.get(module).ok_or(Error::InvalidId(module))?;
-        let target = import_target(
-            current_file,
-            import.to_str().unwrap_or_default(),
-            &self.src,
-            &self.declared_packages,
-        );
+        let specifier = import.to_str().unwrap_or_default();
+        let relative = is_relative_specifier(specifier);
+        let target = import_target(current_file, specifier, &self.src, &self.declared_packages);
         let unknown = |attempts: Vec<PathBuf>| Error::UnknownModule {
             base: module,
             path: import.to_owned(),
@@ -151,7 +147,7 @@ impl ForgeResolver {
         };
         match target {
             Some(target) => self
-                .search_normalized(&target)
+                .search_normalized(&target, relative)
                 .ok_or_else(|| unknown(vec![target])),
             None => Err(unknown(vec![])),
         }
@@ -183,11 +179,8 @@ pub fn import_target(
     src: &Path,
     declared_packages: &HashSet<String>,
 ) -> Option<PathBuf> {
-    let is_relative = matches!(specifier, "." | "..")
-        || specifier.starts_with("./")
-        || specifier.starts_with("../");
     let import = Path::new(specifier);
-    if is_relative {
+    if is_relative_specifier(specifier) {
         let importer = normalize_path(importer);
         return Some(importer.parent().map_or_else(
             || normalize_path(import),
@@ -207,25 +200,43 @@ pub fn import_target(
     Some(normalize_path(&normalize_path(src).join(import)))
 }
 
-/// The files a [`import_target`] can be found as, in the order the resolver prefers them: the
-/// file itself when the import spells a JS/TS extension, and the same stem with each JS/TS
-/// extension. Imports ending in another extension (`./a.service`) are only matched by a file of
-/// exactly that name, which can never be a JS/TS module.
-pub fn module_candidates(target: &Path) -> Vec<PathBuf> {
-    let by_stem = target.extension().is_none() || is_jslike(target);
-    if !by_stem {
-        return vec![];
+/// The files an [`import_target`] can be found as, in the order the resolver prefers them, so
+/// that a file always wins over a directory of the same name:
+///
+/// 1. the same stem with each JS/TS extension (`./a`, `./a.js` -> `a.js`, `a.jsx`, `a.ts`,
+///    `a.tsx`), only when the import spells no extension or a JS/TS one;
+/// 2. for a `relative` import only, the target with each JS/TS extension appended, which
+///    reaches dotted file names (`./a.service` -> `a.service.ts`);
+/// 3. for a `relative` import only, the target's directory index (`./resolvers` ->
+///    `resolvers/index.js`).
+///
+/// [`ForgeResolver`] picks the first candidate that is a loaded module; the scan's
+/// reachability pre-pass picks the first that exists on disk.
+pub fn module_candidates(target: &Path, relative: bool) -> Vec<PathBuf> {
+    let with_extension = |base: &Path, ext: &str| {
+        let mut name = base.as_os_str().to_owned();
+        name.push(".");
+        name.push(ext);
+        PathBuf::from(name)
+    };
+    let mut candidates = Vec::new();
+    if target.extension().is_none() || is_jslike(target) {
+        let stem = target.with_extension("");
+        candidates.extend(JS_EXTENSIONS.iter().map(|ext| with_extension(&stem, ext)));
     }
-    let stem = target.with_extension("");
-    ["js", "jsx", "ts", "tsx"]
-        .into_iter()
-        .map(|ext| {
-            let mut name = stem.clone().into_os_string();
-            name.push(".");
-            name.push(ext);
-            PathBuf::from(name)
-        })
-        .collect()
+    if relative {
+        for candidate in JS_EXTENSIONS.iter().map(|ext| with_extension(target, ext)) {
+            if !candidates.contains(&candidate) {
+                candidates.push(candidate);
+            }
+        }
+        candidates.extend(
+            JS_EXTENSIONS
+                .iter()
+                .map(|ext| target.join(format!("index.{ext}"))),
+        );
+    }
+    candidates
 }
 
 /// Node.js core modules, which `import "fs"` names even when the app has a file called `fs.js`.
@@ -295,6 +306,60 @@ impl error::Error for Error {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn resolver_with(modules: &[&str]) -> ForgeResolver {
+        let mut file_resolver = ForgeResolver::with_sourceroot("src");
+        for module in modules {
+            file_resolver.add_module(module);
+        }
+        file_resolver
+    }
+
+    #[test]
+    fn relative_directory_import_resolves_to_its_index() {
+        let resolver = resolver_with(&["src/index.js", "src/resolvers/index.ts"]);
+        assert_eq!(resolver.resolve_import(0, "./resolvers").unwrap(), 1);
+        assert_eq!(resolver.resolve_import(0, "./resolvers/").unwrap(), 1);
+    }
+
+    #[test]
+    fn relative_import_of_a_dotted_file_name_resolves() {
+        let resolver = resolver_with(&["src/index.ts", "src/a.service.ts", "src/b.module.js"]);
+        assert_eq!(resolver.resolve_import(0, "./a.service").unwrap(), 1);
+        assert_eq!(resolver.resolve_import(0, "./b.module").unwrap(), 2);
+    }
+
+    #[test]
+    fn parent_directory_import_resolves_to_its_index() {
+        let resolver = resolver_with(&["src/deep/index.js", "src/shared/index.js"]);
+        assert_eq!(resolver.resolve_import(0, "../shared").unwrap(), 1);
+    }
+
+    #[test]
+    fn file_is_preferred_over_directory_index() {
+        let resolver =
+            resolver_with(&["src/index.js", "src/resolvers/index.js", "src/resolvers.js"]);
+        assert_eq!(resolver.resolve_import(0, "./resolvers").unwrap(), 2);
+    }
+
+    #[test]
+    fn bare_specifier_does_not_resolve_to_a_directory_index() {
+        let resolver = resolver_with(&["src/index.js", "src/resolvers/index.js"]);
+        assert!(resolver.resolve_import(0, "resolvers").is_err());
+    }
+
+    #[test]
+    fn directory_without_an_index_does_not_resolve() {
+        let resolver = resolver_with(&["src/index.js", "src/resolvers/main.js"]);
+        assert!(resolver.resolve_import(0, "./resolvers").is_err());
+    }
+
+    #[test]
+    fn existing_extension_swapping_still_resolves() {
+        let resolver = resolver_with(&["src/index.js", "src/util.ts"]);
+        assert_eq!(resolver.resolve_import(0, "./util").unwrap(), 1);
+        assert_eq!(resolver.resolve_import(0, "./util.js").unwrap(), 1);
+    }
 
     #[test]
     fn test_push() {
