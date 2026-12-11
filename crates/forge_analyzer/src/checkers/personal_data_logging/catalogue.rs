@@ -401,11 +401,10 @@ rows:
     }
 
     #[test]
-    fn the_shipped_catalogue_has_no_username_and_no_session_kind() {
-        // The kinds are a closed set the parser accepts.
-        let yaml = include_str!("../personal_data_catalogue.yaml");
-        for forbidden in ["kind: username", "kind: session-id", "kind: session"] {
-            assert!(!yaml.contains(forbidden), "{forbidden}");
+    fn the_catalogue_does_not_accept_username_or_session_kinds() {
+        for kind in ["username", "session-id", "session"] {
+            let yaml = MINIMAL.replace("kind: email", &format!("kind: {kind}"));
+            assert!(Catalogue::parse(&yaml).is_err(), "{kind}");
         }
         for row in &CATALOGUE.rows {
             if let Target::Kind(kind) = row.target {
