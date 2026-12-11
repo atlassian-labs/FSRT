@@ -1,0 +1,117 @@
+event avi:confluence:archived:attachment -> Confluence event
+event avi:confluence:archived:page -> Confluence event
+event avi:confluence:children_reordered:page -> Confluence event
+event avi:confluence:copied:page -> Confluence event
+event avi:confluence:created:attachment -> Confluence event
+event avi:confluence:created:blogpost -> Confluence event
+event avi:confluence:created:comment -> Confluence event
+event avi:confluence:created:page -> Confluence event
+event avi:confluence:created:task -> Confluence event
+event avi:confluence:deleted:attachment -> Confluence event
+event avi:confluence:deleted:blogpost -> Confluence event
+event avi:confluence:deleted:comment -> Confluence event
+event avi:confluence:deleted:page -> Confluence event
+event avi:confluence:initialized:page -> Confluence event
+event avi:confluence:liked:blogpost -> Confluence event
+event avi:confluence:liked:comment -> Confluence event
+event avi:confluence:liked:page -> Confluence event
+event avi:confluence:moved:page -> Confluence event
+event avi:confluence:permissions_updated:blogpost -> Confluence event
+event avi:confluence:permissions_updated:page -> Confluence event
+event avi:confluence:published:page -> Confluence event
+event avi:confluence:removed:task -> Confluence event
+event avi:confluence:restored:attachment -> Confluence event
+event avi:confluence:restored:blogpost -> Confluence event
+event avi:confluence:restored:page -> Confluence event
+event avi:confluence:snapshotted:page -> Confluence event
+event avi:confluence:started:page -> Confluence event
+event avi:confluence:trashed:attachment -> Confluence event
+event avi:confluence:trashed:blogpost -> Confluence event
+event avi:confluence:trashed:page -> Confluence event
+event avi:confluence:unarchived:attachment -> Confluence event
+event avi:confluence:unarchived:page -> Confluence event
+event avi:confluence:updated:attachment -> Confluence event
+event avi:confluence:updated:blogpost -> Confluence event
+event avi:confluence:updated:comment -> Confluence event
+event avi:confluence:updated:page -> Confluence event
+event avi:confluence:updated:task -> Confluence event
+event avi:confluence:viewed:attachment -> Confluence event
+event avi:confluence:viewed:blogpost -> Confluence event
+event avi:confluence:viewed:page -> Confluence event
+event avi:forge:installed:app -> Forge installed event
+event avi:forge:upgraded:app -> Forge upgraded event
+event avi:jira:assigned:issue -> Jira event + Jira issue event
+event avi:jira:commented:issue -> Jira event + Jira issue event + Jira comment event
+event avi:jira:created:issue -> Jira event + Jira issue event
+event avi:jira:created:user -> Jira user event
+event avi:jira:created:worklog -> Jira worklog event
+event avi:jira:deleted:comment -> Jira event + Jira issue event + Jira comment event
+event avi:jira:deleted:issue -> Jira event + Jira issue event
+event avi:jira:deleted:worklog -> Jira worklog event
+event avi:jira:mentioned:comment -> Jira event + Jira issue event + Jira comment event
+event avi:jira:mentioned:issue -> Jira event + Jira issue event
+event avi:jira:updated:issue -> Jira event + Jira issue event
+event avi:jira:updated:user -> Jira user event
+event avi:jira:updated:worklog -> Jira worklog event
+event avi:jira:viewed:issue -> Jira event + Jira issue event + Jira issue viewed event
+row Confluence event .atlassianId -> kind account-id [doc]
+row Confluence event .content -> object Confluence event content [doc]
+row Confluence event .user -> object Confluence event user [doc]
+row Confluence event content .history -> object Confluence event content history [doc]
+row Confluence event content .version -> object Confluence event content version [doc]
+row Confluence event content history .createdBy -> object Confluence event user [doc]
+row Confluence event content history .ownedBy -> object Confluence event user [doc]
+row Confluence event content version .by -> object Confluence event user [doc]
+row Confluence event user .accountId -> kind account-id [doc]
+row Confluence event user .displayName -> kind account-id [doc]
+row Confluence event user .email -> kind account-id [doc]
+row Confluence event user .publicName -> kind account-id [doc]
+row Confluence event user .username -> kind account-id [doc]
+row Forge event app .ownerAccountId -> kind account-id [doc]
+row Forge installed event .app -> object Forge event app [doc]
+row Forge installed event .installerAccountId -> kind account-id [doc]
+row Forge upgraded event .app -> object Forge event app [doc]
+row Forge upgraded event .upgraderAccountId -> kind account-id [doc]
+row Jira comment event .comment -> object Jira event comment [doc]
+row Jira event .atlassianId -> kind account-id [doc]
+row Jira event associated users .accountId -> kind account-id [doc]
+row Jira event associated users .associatedUsers -> object Jira event user reference [doc]
+row Jira event comment .author -> object Jira event user reference [doc]
+row Jira event comment .body -> kind ugc [doc]
+row Jira event comment .updateAuthor -> object Jira event user reference [doc]
+row Jira event issue .fields -> object Jira event issue fields [doc]
+row Jira event issue fields .assignee -> object Jira event user reference [inferred]
+row Jira event issue fields .creator -> object Jira event user reference [inferred]
+row Jira event issue fields .parent -> object Jira event issue [inferred]
+row Jira event issue fields .reporter -> object Jira event user reference [inferred]
+row Jira event issue fields .summary -> kind ugc [doc]
+row Jira event user .accountId -> kind account-id [doc]
+row Jira event user .displayName -> kind name [doc]
+row Jira event user .emailAddress -> kind email [doc]
+row Jira event user reference .accountId -> kind account-id [doc]
+row Jira event worklog .author -> object Jira event user reference [doc]
+row Jira issue event .associatedUsers -> object Jira event associated users [doc]
+row Jira issue event .issue -> object Jira event issue [doc]
+row Jira issue event .mentionedAccountIds -> kind account-id [doc]
+row Jira issue viewed event .user -> object Jira event user reference [doc]
+row Jira user event .user -> object Jira event user [doc]
+row Jira worklog event .worklog -> object Jira event worklog [doc]
+row function context .actorAccountId -> kind account-id [doc]
+row function context .principal -> object function context principal [doc]
+row function context principal .accountId -> kind account-id [doc]
+row resolver context .accountId -> kind account-id [doc]
+row resolver payload .accountId -> kind account-id (app-defined) [doc]
+row resolver payload .displayName -> kind name (app-defined) [doc]
+row resolver payload .email -> kind email (app-defined) [doc]
+row resolver payload .emailAddress -> kind email (app-defined) [doc]
+row resolver request .context -> object resolver context [doc]
+row resolver request .payload -> object resolver payload [doc]
+row web trigger body or query parameters .accountId -> kind account-id (app-defined) [doc]
+row web trigger body or query parameters .displayName -> kind name (app-defined) [doc]
+row web trigger body or query parameters .email -> kind email (app-defined) [doc]
+row web trigger body or query parameters .emailAddress -> kind email (app-defined) [doc]
+row web trigger request .body -> object web trigger body or query parameters [doc]
+row web trigger request .queryParameters -> object web trigger body or query parameters [doc]
+seed Function1 -> function context
+seed ResolverCallback0 -> resolver request
+seed WebTrigger0 -> web trigger request

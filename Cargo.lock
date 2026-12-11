@@ -854,6 +854,7 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+ "serde_yaml",
  "smallvec",
  "swc_core",
  "time",

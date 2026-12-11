@@ -350,6 +350,19 @@ impl<F> UnresolvedCall<'_, F> {
         self.operands
     }
 
+    /// The undeclared global the callee is rooted at, and the properties read
+    /// after it: `JSON.stringify(x)` is `("JSON", [stringify])` and `String(x)`
+    /// is `("String", [])`. A call on any other callee is `None`.
+    pub fn global_callee(&self) -> Option<(&str, &[Projection])> {
+        let Operand::Var(callee) = self.callee else {
+            return None;
+        };
+        let def = variable_def(&self.body.vars[callee.as_var_id()?])?;
+        self.env
+            .is_undeclared_global(def)
+            .then(|| (self.env.def_name(def), &callee.projections[..]))
+    }
+
     /// The most characters a `slice`, `substring` or `substr` method call can
     /// return, when its bounds are literals or offsets from the receiver's own
     /// `length`: `key.slice(-4)` and `key.substring(key.length - 4)` return at
