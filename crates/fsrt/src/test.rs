@@ -25,6 +25,7 @@ mod secret_logging_storage;
 mod sql_call_paths;
 mod sql_escapers;
 mod sql_origins;
+mod taint_iteration;
 mod taint_regressions;
 mod value_regressions;
 
@@ -4391,8 +4392,10 @@ fn sql_injection_rejects_dynamic_placeholder_tokens_separators_and_constructors(
             await sql.prepare(`SELECT * FROM users WHERE id IN (${values})`).execute();
         }",
     );
+    // `filter` keeps the receiver's elements, so the payload fragments still
+    // reach the query text; the callback's own result is not the filtered value.
     let report = scan_sql_injection_test(filtered_values);
-    assert!(report.contains_sql_vuln(Severity::High, unknown_sql_findings(1)));
+    assert!(report.contains_sql_vuln(Severity::High, 1));
     assert!(report.contains_sql_vuln(Severity::Low, 0));
 
     let shadowed_array = MockForgeProject::files_from_string(
