@@ -31,7 +31,12 @@ use std::{
 use time::{Date, Month, OffsetDateTime};
 use tracing::{debug, info, warn};
 
+mod personal_data_logging;
 mod secret_logging;
+pub use personal_data_logging::{
+    PersonalDataKind, PersonalDataLoggingChecker, PersonalDataVuln,
+    check_name as personal_data_check_name, fnv1a64,
+};
 pub use secret_logging::{
     DEFAULT_EXCLUDED_SECRET_SUFFIXES, DEFAULT_SECRET_SUFFIXES, SecretLoggingChecker,
     SecretLoggingVuln, SecretSuffixes,

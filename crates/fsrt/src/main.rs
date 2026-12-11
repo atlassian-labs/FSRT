@@ -36,7 +36,8 @@ use forge_analyzer::{
     checkers::{
         AuthHeaderChecker, AuthZChecker, AuthenticateChecker, DEFAULT_EXCLUDED_SECRET_SUFFIXES,
         DEFAULT_SECRET_SUFFIXES, ForgeRuntimeVersionPolicyChecker, PermissionChecker,
-        PermissionVuln, SecretChecker, SecretLoggingChecker, SecretSuffixes, SecretType,
+        PermissionVuln, PersonalDataKind, PersonalDataLoggingChecker, SecretChecker,
+        SecretLoggingChecker, SecretSuffixes, SecretType,
     },
     ctx::ModId,
     definitions::{Const, DefId, PackageData, Value},
@@ -65,6 +66,7 @@ enum Scanner {
     ArbitraryCodeExecution,
     RuntimeVersion,
     SqlInjection,
+    PersonalDataLogging,
 }
 
 impl Scanner {
@@ -72,7 +74,10 @@ impl Scanner {
     fn enabled_by_default(self) -> bool {
         !matches!(
             self,
-            Self::SecretLogging | Self::ArbitraryCodeExecution | Self::SqlInjection
+            Self::SecretLogging
+                | Self::ArbitraryCodeExecution
+                | Self::SqlInjection
+                | Self::PersonalDataLogging
         )
     }
 }
@@ -107,6 +112,54 @@ struct SecretLoggingArgs {
 impl SecretLoggingArgs {
     fn suffixes(&self) -> SecretSuffixes {
         SecretSuffixes::new(&self.suffixes, &self.excluded_suffixes)
+    }
+}
+
+/// A kind of personal data the personal-data logging scanner reports.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
+enum PersonalDataKindArg {
+    Name,
+    Email,
+    AccountId,
+    Ugc,
+}
+
+impl From<PersonalDataKindArg> for PersonalDataKind {
+    fn from(kind: PersonalDataKindArg) -> Self {
+        match kind {
+            PersonalDataKindArg::Name => Self::Name,
+            PersonalDataKindArg::Email => Self::Email,
+            PersonalDataKindArg::AccountId => Self::AccountId,
+            PersonalDataKindArg::Ugc => Self::Ugc,
+        }
+    }
+}
+
+/// Options for the personal-data logging scanner, in the same shape as
+/// `SecretLoggingArgs`.
+#[derive(clap::Args, Debug)]
+#[command(next_help_heading = "Personal data logging (--scanners personal-data-logging)")]
+struct PersonalDataLoggingArgs {
+    /// Comma separated kinds of personal data to report. Narrowing the kinds
+    /// never changes the check name of a finding that is still reported.
+    #[arg(
+        long = "personal-data-logging-kinds",
+        value_name = "KINDS",
+        value_enum,
+        value_delimiter = ',',
+        default_values_t = [
+            PersonalDataKindArg::Name,
+            PersonalDataKindArg::Email,
+            PersonalDataKindArg::AccountId,
+            PersonalDataKindArg::Ugc,
+        ]
+    )]
+    kinds: Vec<PersonalDataKindArg>,
+}
+
+impl PersonalDataLoggingArgs {
+    fn kinds(&self) -> impl Iterator<Item = PersonalDataKind> + '_ {
+        self.kinds.iter().copied().map(PersonalDataKind::from)
     }
 }
 
@@ -152,8 +205,8 @@ pub struct Args {
     cached_permissions_path: Option<PathBuf>,
 
     /// Comma separated list of scanners to enable. Defaults to all of them except
-    /// secret-logging, arbitrary-code-execution and sql-injection, which only
-    /// run when selected.
+    /// secret-logging, arbitrary-code-execution, sql-injection and
+    /// personal-data-logging, which only run when selected.
     #[arg(long, value_delimiter = ',')]
     scanners: Vec<Scanner>,
 
@@ -183,6 +236,9 @@ pub struct Args {
 
     #[command(flatten)]
     secret_logging: SecretLoggingArgs,
+
+    #[command(flatten)]
+    personal_data_logging: PersonalDataLoggingArgs,
 }
 
 impl Args {
@@ -227,6 +283,17 @@ impl fmt::Display for Error {
             Error::TranspiledAsyncError => write!(f, "Could not scan due to transpiled async."),
             Error::UnableToReport => write!(f, "Could not report."),
         }
+    }
+}
+
+/// How the platform invokes an entrypoint, which decides what its arguments are.
+fn entry_input_category(func: &ResolvedEntryPoint<'_>) -> forge_analyzer::interp::InputCategory {
+    if func.webtrigger {
+        forge_analyzer::interp::InputCategory::WebRequest
+    } else if !func.product_events.is_empty() {
+        forge_analyzer::interp::InputCategory::ProductEvent
+    } else {
+        forge_analyzer::interp::InputCategory::Payload
     }
 }
 
@@ -643,6 +710,8 @@ pub(crate) fn scan_directory<'a>(
         opts.scanner_enabled(Scanner::ArbitraryCodeExecution);
     let run_sql_injection_scanner = opts.scanner_enabled(Scanner::SqlInjection)
         && SqlInjectionChecker::has_candidate_sinks(&proj.env);
+    let run_personal_data_logging_scanner = opts.scanner_enabled(Scanner::PersonalDataLogging)
+        && PersonalDataLoggingChecker::has_candidate_sinks(&proj.env);
     let scan_functions =
         opts.scan_functions || std::env::var_os("SCAN_FUNCTIONS").is_some_and(|s| !s.is_empty());
 
@@ -739,6 +808,11 @@ pub(crate) fn scan_directory<'a>(
     let mut auth_header_checker = AuthHeaderChecker::new();
     let mut arbitrary_code_execution_checker = ArbitraryCodeExecutionChecker::new();
     let mut sql_checker = SqlInjectionChecker::new(std::sync::Arc::clone(&proj.sm));
+    let mut personal_data_logging_checker = PersonalDataLoggingChecker::new(
+        std::sync::Arc::clone(&proj.sm),
+        dir.clone(),
+        opts.personal_data_logging.kinds(),
+    );
 
     if run_secret_scanner
         && let Some(providers) = &manifest.providers
@@ -801,13 +875,7 @@ pub(crate) fn scan_directory<'a>(
             // SQL source state is entrypoint-specific. A fresh interpreter prevents
             // one resolver or trigger from tainting an unrelated entrypoint.
             let mut sql_interp = interpreters.create::<SqlInjectionChecker>(false);
-            sql_interp.set_input_category(if func.webtrigger {
-                forge_analyzer::interp::InputCategory::WebRequest
-            } else if !func.product_events.is_empty() {
-                forge_analyzer::interp::InputCategory::ProductEvent
-            } else {
-                forge_analyzer::interp::InputCategory::Payload
-            });
+            sql_interp.set_input_category(entry_input_category(func));
             if let Err(err) = sql_interp.run_checker_with_contract(
                 func.invocation_def,
                 &mut sql_checker,
@@ -816,6 +884,23 @@ pub(crate) fn scan_directory<'a>(
                 forge_analyzer::interp::InvocationContract::ForgeFunction,
             ) {
                 warn!("error while running SQL injection checker: {err}");
+            }
+        }
+
+        if run_personal_data_logging_scanner {
+            // What an entrypoint reads is specific to it, so each gets a fresh
+            // interpreter. A sink reached from several entrypoints is one finding.
+            let mut interp = interpreters.create::<PersonalDataLoggingChecker>(false);
+            interp.set_input_category(entry_input_category(func));
+            interp.set_product_events(func.product_events.iter().map(|e| e.to_string()).collect());
+            if let Err(err) = interp.run_checker_with_contract(
+                func.invocation_def,
+                &mut personal_data_logging_checker,
+                func.path.clone(),
+                func.func_name.to_owned(),
+                forge_analyzer::interp::InvocationContract::ForgeFunction,
+            ) {
+                warn!("error while running personal data logging checker: {err}");
             }
         }
 
@@ -892,6 +977,7 @@ pub(crate) fn scan_directory<'a>(
     reporter.add_vulnerabilities(auth_header_checker.into_vulns());
     reporter.add_vulnerabilities(arbitrary_code_execution_checker.into_vulns());
     reporter.add_vulnerabilities(sql_checker.into_vulns());
+    reporter.add_vulnerabilities(personal_data_logging_checker.into_vulns());
 
     if !run_permission_scanner {
         return Ok(reporter.into_report());

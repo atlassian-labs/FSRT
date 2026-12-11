@@ -1,0 +1,227 @@
+# The sources of personal data the personal-data logging scanner knows.
+#
+# The scanner never matches a property name on its own. A kind (name, email,
+# account-id, ugc) is added only when a value that provably came from a known
+# source is read at a documented property, and every line here names the
+# documentation page that says so. A line with no evidence URL does not load.
+#
+#   shapes   what kind of object a value is. A shape has no kind of its own, so
+#            logging a whole object never reports.
+#   seeds    the shape the platform hands an entrypoint's argument.
+#   events   the shapes of a product event's payload, by manifest event name.
+#   rows     (shape, property) -> a child shape, or a kind of personal data.
+#            `app_defined` marks a property of a shape the app itself defines,
+#            such as a resolver payload, where only the four names the captain
+#            approved (email, emailAddress, displayName, accountId) count.
+#   basis    doc: the page says it. inferred: read from a sample or from field
+#            ids, and re-checked when the page changes.
+#
+# Not here, on purpose: usernames (no live Atlassian source), session IDs and
+# other credentials (the secret-logging check), reads from Forge storage, REST
+# responses, Confluence user objects returned by an API, and loop or callback
+# propagation.
+version: 1
+
+shapes:
+  - { id: resolver-request, label: resolver request }
+  - { id: resolver-context, label: resolver context }
+  - { id: resolver-payload, label: resolver payload }
+  - { id: function-context, label: function context }
+  - { id: function-principal, label: function context principal }
+  - { id: webtrigger-request, label: web trigger request }
+  - { id: webtrigger-input, label: web trigger body or query parameters }
+  - { id: jira-event, label: Jira event }
+  - { id: jira-issue-event, label: Jira issue event }
+  - { id: jira-comment-event, label: Jira comment event }
+  - { id: jira-viewed-event, label: Jira issue viewed event }
+  - { id: jira-worklog-event, label: Jira worklog event }
+  - { id: jira-user-event, label: Jira user event }
+  - { id: jira-user-details, label: Jira event user }
+  - { id: jira-issue, label: Jira event issue }
+  - { id: jira-issue-fields, label: Jira event issue fields }
+  - { id: jira-account, label: Jira event user reference }
+  - { id: jira-associated-users, label: Jira event associated users }
+  - { id: jira-comment, label: Jira event comment }
+  - { id: jira-worklog, label: Jira event worklog }
+  - { id: confluence-event, label: Confluence event }
+  - { id: confluence-content, label: Confluence event content }
+  - { id: confluence-history, label: Confluence event content history }
+  - { id: confluence-version, label: Confluence event content version }
+  - { id: confluence-user, label: Confluence event user }
+  - { id: forge-installed-event, label: Forge installed event }
+  - { id: forge-upgraded-event, label: Forge upgraded event }
+  - { id: forge-app, label: Forge event app }
+
+seeds:
+  # The first argument of a resolver callback is `{ payload, context }`.
+  - selector: resolver-callback-0
+    shape: resolver-request
+    evidence: https://developer.atlassian.com/platform/forge/runtime-reference/forge-resolver/
+  # The second argument of a Forge function is its context.
+  - selector: function-1
+    shape: function-context
+    evidence: https://developer.atlassian.com/platform/forge/function-reference/arguments/
+  # The first argument of a web trigger function is the request.
+  - selector: web-trigger-0
+    shape: webtrigger-request
+    evidence: https://developer.atlassian.com/platform/forge/runtime-reference/web-trigger/
+
+events:
+  - names:
+      - avi:jira:created:issue
+      - avi:jira:updated:issue
+      - avi:jira:deleted:issue
+      - avi:jira:assigned:issue
+      - avi:jira:mentioned:issue
+    shapes: [jira-event, jira-issue-event]
+    evidence: https://developer.atlassian.com/platform/forge/events-reference/jira/
+  - names:
+      - avi:jira:viewed:issue
+    shapes: [jira-event, jira-issue-event, jira-viewed-event]
+    evidence: https://developer.atlassian.com/platform/forge/events-reference/jira/
+  - names:
+      - avi:jira:commented:issue
+      - avi:jira:mentioned:comment
+      - avi:jira:deleted:comment
+    shapes: [jira-event, jira-issue-event, jira-comment-event]
+    evidence: https://developer.atlassian.com/platform/forge/events-reference/jira/
+  - names:
+      - avi:jira:created:worklog
+      - avi:jira:updated:worklog
+      - avi:jira:deleted:worklog
+    shapes: [jira-worklog-event]
+    evidence: https://developer.atlassian.com/platform/forge/events-reference/jira/
+  - names:
+      - avi:jira:created:user
+      - avi:jira:updated:user
+    shapes: [jira-user-event]
+    evidence: https://developer.atlassian.com/platform/forge/events-reference/jira/
+  - names:
+      - avi:confluence:created:page
+      - avi:confluence:updated:page
+      - avi:confluence:viewed:page
+      - avi:confluence:liked:page
+      - avi:confluence:archived:page
+      - avi:confluence:unarchived:page
+      - avi:confluence:moved:page
+      - avi:confluence:copied:page
+      - avi:confluence:children_reordered:page
+      - avi:confluence:permissions_updated:page
+      - avi:confluence:trashed:page
+      - avi:confluence:restored:page
+      - avi:confluence:deleted:page
+      - avi:confluence:initialized:page
+      - avi:confluence:started:page
+      - avi:confluence:snapshotted:page
+      - avi:confluence:published:page
+      - avi:confluence:created:blogpost
+      - avi:confluence:updated:blogpost
+      - avi:confluence:liked:blogpost
+      - avi:confluence:viewed:blogpost
+      - avi:confluence:permissions_updated:blogpost
+      - avi:confluence:trashed:blogpost
+      - avi:confluence:restored:blogpost
+      - avi:confluence:deleted:blogpost
+      - avi:confluence:created:comment
+      - avi:confluence:updated:comment
+      - avi:confluence:liked:comment
+      - avi:confluence:deleted:comment
+      - avi:confluence:created:task
+      - avi:confluence:updated:task
+      - avi:confluence:removed:task
+      - avi:confluence:created:attachment
+      - avi:confluence:updated:attachment
+      - avi:confluence:viewed:attachment
+      - avi:confluence:archived:attachment
+      - avi:confluence:unarchived:attachment
+      - avi:confluence:trashed:attachment
+      - avi:confluence:restored:attachment
+      - avi:confluence:deleted:attachment
+    shapes: [confluence-event]
+    evidence: https://developer.atlassian.com/platform/forge/events-reference/confluence/
+  - names:
+      - avi:forge:installed:app
+    shapes: [forge-installed-event]
+    evidence: https://developer.atlassian.com/platform/forge/events-reference/life-cycle/
+  - names:
+      - avi:forge:upgraded:app
+    shapes: [forge-upgraded-event]
+    evidence: https://developer.atlassian.com/platform/forge/events-reference/life-cycle/
+
+rows:
+  # Resolver: the envelope, its context and its payload.
+  - { shape: resolver-request, name: context, child: resolver-context, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/runtime-reference/forge-resolver/" }
+  - { shape: resolver-request, name: payload, child: resolver-payload, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/runtime-reference/forge-resolver/" }
+  - { shape: resolver-context, name: accountId, kind: account-id, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/runtime-reference/forge-resolver/" }
+  # The payload is whatever the frontend sent: only the four approved names.
+  - { shape: resolver-payload, name: email, kind: email, app_defined: true, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/runtime-reference/forge-resolver/" }
+  - { shape: resolver-payload, name: emailAddress, kind: email, app_defined: true, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/runtime-reference/forge-resolver/" }
+  - { shape: resolver-payload, name: displayName, kind: name, app_defined: true, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/runtime-reference/forge-resolver/" }
+  - { shape: resolver-payload, name: accountId, kind: account-id, app_defined: true, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/runtime-reference/forge-resolver/" }
+
+  # Forge function context.
+  - { shape: function-context, name: principal, child: function-principal, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/function-reference/arguments/" }
+  - { shape: function-context, name: actorAccountId, kind: account-id, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/function-reference/arguments/" }
+  - { shape: function-principal, name: accountId, kind: account-id, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/function-reference/arguments/" }
+
+  # Web trigger request: the caller decides what the body and query hold.
+  - { shape: webtrigger-request, name: body, child: webtrigger-input, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/runtime-reference/web-trigger/" }
+  - { shape: webtrigger-request, name: queryParameters, child: webtrigger-input, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/runtime-reference/web-trigger/" }
+  - { shape: webtrigger-input, name: email, kind: email, app_defined: true, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/runtime-reference/web-trigger/" }
+  - { shape: webtrigger-input, name: emailAddress, kind: email, app_defined: true, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/runtime-reference/web-trigger/" }
+  - { shape: webtrigger-input, name: displayName, kind: name, app_defined: true, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/runtime-reference/web-trigger/" }
+  - { shape: webtrigger-input, name: accountId, kind: account-id, app_defined: true, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/runtime-reference/web-trigger/" }
+
+  # Jira events. Only user events carry a name or an email; issue and comment
+  # events carry account IDs and text.
+  - { shape: jira-event, name: atlassianId, kind: account-id, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
+  - { shape: jira-issue-event, name: issue, child: jira-issue, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
+  # The page types `associatedUsers` as an object holding an array, and its
+  # examples show the bare array, so both spellings are rows.
+  - { shape: jira-issue-event, name: associatedUsers, child: jira-associated-users, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
+  - { shape: jira-associated-users, name: associatedUsers, child: jira-account, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
+  - { shape: jira-associated-users, name: accountId, kind: account-id, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
+  - { shape: jira-issue-event, name: mentionedAccountIds, kind: account-id, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
+  - { shape: jira-viewed-event, name: user, child: jira-account, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
+  - { shape: jira-issue, name: fields, child: jira-issue-fields, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
+  - { shape: jira-issue-fields, name: summary, kind: ugc, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
+  - { shape: jira-issue-fields, name: reporter, child: jira-account, basis: inferred, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
+  - { shape: jira-issue-fields, name: assignee, child: jira-account, basis: inferred, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
+  - { shape: jira-issue-fields, name: creator, child: jira-account, basis: inferred, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
+  - { shape: jira-issue-fields, name: parent, child: jira-issue, basis: inferred, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
+  - { shape: jira-comment-event, name: comment, child: jira-comment, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
+  - { shape: jira-comment, name: body, kind: ugc, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
+  - { shape: jira-comment, name: author, child: jira-account, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
+  - { shape: jira-comment, name: updateAuthor, child: jira-account, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
+  - { shape: jira-worklog-event, name: worklog, child: jira-worklog, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
+  - { shape: jira-worklog, name: author, child: jira-account, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
+  - { shape: jira-user-event, name: user, child: jira-user-details, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
+  - { shape: jira-user-details, name: displayName, kind: name, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
+  - { shape: jira-user-details, name: emailAddress, kind: email, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
+  - { shape: jira-user-details, name: accountId, kind: account-id, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
+  - { shape: jira-account, name: accountId, kind: account-id, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
+
+  # Confluence events. The user objects have `username`, `email`, `publicName`
+  # and `displayName` keys, but the page says they are "populated with the
+  # accountId instead", so every one of them is an account ID, never a name or
+  # an email.
+  - { shape: confluence-event, name: atlassianId, kind: account-id, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/confluence/" }
+  - { shape: confluence-event, name: user, child: confluence-user, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/confluence/" }
+  - { shape: confluence-event, name: content, child: confluence-content, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/confluence/" }
+  - { shape: confluence-content, name: history, child: confluence-history, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/confluence/" }
+  - { shape: confluence-content, name: version, child: confluence-version, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/confluence/" }
+  - { shape: confluence-history, name: createdBy, child: confluence-user, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/confluence/" }
+  - { shape: confluence-history, name: ownedBy, child: confluence-user, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/confluence/" }
+  - { shape: confluence-version, name: by, child: confluence-user, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/confluence/" }
+  - { shape: confluence-user, name: accountId, kind: account-id, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/confluence/" }
+  - { shape: confluence-user, name: username, kind: account-id, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/confluence/" }
+  - { shape: confluence-user, name: email, kind: account-id, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/confluence/" }
+  - { shape: confluence-user, name: publicName, kind: account-id, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/confluence/" }
+  - { shape: confluence-user, name: displayName, kind: account-id, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/confluence/" }
+
+  # Forge life-cycle events.
+  - { shape: forge-installed-event, name: installerAccountId, kind: account-id, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/life-cycle/" }
+  - { shape: forge-installed-event, name: app, child: forge-app, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/life-cycle/" }
+  - { shape: forge-upgraded-event, name: upgraderAccountId, kind: account-id, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/life-cycle/" }
+  - { shape: forge-upgraded-event, name: app, child: forge-app, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/life-cycle/" }
+  - { shape: forge-app, name: ownerAccountId, kind: account-id, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/life-cycle/" }
