@@ -21,7 +21,7 @@ use swc_core::ecma::visit::AstParentNodeRef::Null;
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use smallvec::{SmallVec, smallvec};
-use swc_core::ecma::ast::{MethodKind, PrivateMethod};
+use swc_core::ecma::ast::{MethodKind, PrivateMethod, TsExportAssignment};
 use swc_core::{
     common::{DUMMY_SP, Span, Spanned, SyntaxContext},
     ecma::{
@@ -166,6 +166,7 @@ pub fn run_resolver(
             curr_mod,
             exports: vec![],
             default: None,
+            imported: HashSet::default(),
         };
         module.visit_children_with(&mut export_collector);
         let mod_id = environment
@@ -849,6 +850,9 @@ struct ExportCollector<'cx> {
     curr_mod: ModId,
     exports: Vec<(Atom, DefId)>,
     default: Option<DefId>,
+    /// Local names bound by this module's imports. An `export { x }` of one of them is a
+    /// re-export, which [`collect_reexports`] forwards, not an export of this module.
+    imported: HashSet<Id>,
 }
 
 struct GlobalCollector<'cx> {
@@ -4270,6 +4274,46 @@ impl ExportCollector<'_> {
         defid
     }
 
+    /// Exports the module-scope binding `local` as `name`. The binding is keyed by `Id`, so a
+    /// same-named variable in an inner scope is never picked up, and the declaration may come
+    /// after the export.
+    fn export_binding(&mut self, name: Atom, local: Id) -> DefId {
+        let defid = self.res_table.get_or_insert_sym(local, self.curr_mod);
+        self.exports.push((name, defid));
+        defid
+    }
+
+    /// `{ a, b: c }` exports `a` and `b`, naming the bindings `a` and `c`.
+    fn export_object_members(&mut self, object: &ObjectLit) {
+        for prop in &object.props {
+            let PropOrSpread::Prop(prop) = prop else {
+                continue;
+            };
+            match &**prop {
+                Prop::Shorthand(ident) if !self.imported.contains(&ident.to_id()) => {
+                    self.export_binding(ident.sym.clone(), ident.to_id());
+                }
+                Prop::KeyValue(KeyValueProp { key, value }) => {
+                    if let (Some(name), Expr::Ident(local)) = (key.as_symbol(), &**value)
+                        && !self.imported.contains(&local.to_id())
+                    {
+                        self.export_binding(name, local.to_id());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// `exports.name = local`. An imported `local` stays an opaque export.
+    fn export_local_as(&mut self, name: Atom, local: &Ident) {
+        if self.imported.contains(&local.to_id()) {
+            self.add_export(DefRes::Undefined, name.to_id());
+        } else {
+            self.export_binding(name, local.to_id());
+        }
+    }
+
     fn add_default(&mut self, def: DefRes, id: Option<Id>) -> DefId {
         let defid = match id {
             Some(id) => self.res_table.add_sym(def, id, self.curr_mod),
@@ -4504,8 +4548,12 @@ impl Visit for ExportCollector<'_> {
                 self.add_export(DefRes::Function(()), ident);
             }
             Decl::Var(vardecls) => {
-                let VarDecl { decls, .. } = &**vardecls;
-                //decls.iter().for_each(|var| self.visit_var_declarator(var));
+                // TODO: handle other kinds of destructuring patterns
+                for decl in &vardecls.decls {
+                    if let Pat::Ident(BindingIdent { id, .. }) = &decl.name {
+                        self.add_export(DefRes::Undefined, id.to_id());
+                    }
+                }
             }
             Decl::Using(_)
             | Decl::TsInterface(_)
@@ -4540,6 +4588,7 @@ impl Visit for ExportCollector<'_> {
                                 .exported_names
                                 .insert((ident.sym.clone(), self.curr_mod), default_id);
                         }
+                        Expr::Object(object) => self.export_object_members(object),
                         _ => {}
                     }
                 }
@@ -4554,40 +4603,68 @@ impl Visit for ExportCollector<'_> {
                     Expr::Class(_) => {
                         self.add_export(DefRes::Class(()), ident_property.sym.to_id());
                     }
-                    Expr::Ident(ident) => {
-                        let export_defid =
-                            self.add_export(DefRes::Undefined, ident_property.sym.to_id());
-                        self.res_table
-                            .exported_names
-                            .insert((ident.sym.clone(), self.curr_mod), export_defid);
-                    }
+                    Expr::Ident(local) => self.export_local_as(ident_property.sym.clone(), local),
                     _ => {}
                 }
             }
-        }
-        n.visit_children_with(self);
-    }
-
-    fn visit_var_declarator(&mut self, n: &VarDeclarator) {
-        // TODO: handle other kinds of destructuring patterns
-        if let Pat::Ident(BindingIdent { id, .. }) = &n.name {
-            let id = id.to_id();
-            self.add_export(DefRes::Undefined, id);
+        } else if let Some((name, local)) = module_exports_member_assign(n) {
+            // `module.exports.x = local`
+            self.export_local_as(name, local);
         }
         n.visit_children_with(self);
     }
 
     fn visit_named_export(&mut self, n: &NamedExport) {
-        if n.type_only {
+        // `export { x } from './m'` is a re-export, followed by `collect_reexports`
+        if n.type_only || n.src.is_some() {
             return;
         }
         for export in &n.specifiers {
-            match export {
-                ExportSpecifier::Namespace(_) => {}
-                ExportSpecifier::Default(_) => {}
-                ExportSpecifier::Named(n) => {}
+            let ExportSpecifier::Named(ExportNamedSpecifier {
+                orig,
+                exported,
+                is_type_only: false,
+                ..
+            }) = export
+            else {
+                continue;
+            };
+            let ModuleExportName::Ident(local) = orig else {
+                continue;
+            };
+            if self.imported.contains(&local.to_id()) {
+                continue;
+            }
+            let name = export_name_to_jsword(exported.as_ref().unwrap_or(orig));
+            if &*name == "default" {
+                continue;
+            }
+            self.export_binding(name, local.to_id());
+        }
+    }
+
+    fn visit_module_items(&mut self, items: &[ModuleItem]) {
+        // imports are hoisted, so they may follow the export that names them
+        for item in items {
+            if let ModuleItem::ModuleDecl(ModuleDecl::Import(import)) = item {
+                for specifier in &import.specifiers {
+                    let local = match specifier {
+                        ImportSpecifier::Named(s) => &s.local,
+                        ImportSpecifier::Default(s) => &s.local,
+                        ImportSpecifier::Namespace(s) => &s.local,
+                    };
+                    self.imported.insert(local.to_id());
+                }
             }
         }
+        items.visit_children_with(self);
+    }
+
+    fn visit_ts_export_assignment(&mut self, n: &TsExportAssignment) {
+        if let Expr::Object(object) = &*n.expr {
+            self.export_object_members(object);
+        }
+        n.visit_children_with(self);
     }
 
     fn visit_export_all(&mut self, _: &ExportAll) {}
@@ -4603,23 +4680,6 @@ impl Visit for ExportCollector<'_> {
             DefaultDecl::TsInterfaceDecl(_) => {}
         }
         n.decl.visit_children_with(self);
-    }
-
-    fn visit_export_named_specifier(&mut self, n: &ExportNamedSpecifier) {
-        if let ModuleExportName::Ident(ident) = &n.orig {
-            let export_defid = self.add_export(DefRes::Undefined, ident.to_id());
-            self.res_table
-                .exported_names
-                .insert((ident.sym.clone(), self.curr_mod), export_defid);
-        } else {
-            let orig_id = n.orig.as_id();
-            let orig = self.add_export(DefRes::default(), orig_id);
-            if let Some(id) = &n.exported {
-                let exported_id = id.as_id();
-                self.add_export(DefRes::ExportAlias(orig), exported_id);
-            }
-            n.visit_children_with(self)
-        }
     }
 
     fn visit_export_default_expr(&mut self, n: &ExportDefaultExpr) {
@@ -4640,6 +4700,24 @@ fn ident_from_assign_expr(n: &AssignExpr) -> Option<Ident> {
         return Some(ident.clone());
     }
     None
+}
+
+/// `module.exports.name = local`, as `(name, local)`.
+fn module_exports_member_assign(n: &AssignExpr) -> Option<(Atom, &Ident)> {
+    let member = mem_expr_from_assign(n)?;
+    let MemberProp::Ident(name) = &member.prop else {
+        return None;
+    };
+    let Expr::Member(object) = &*member.obj else {
+        return None;
+    };
+    let (Expr::Ident(module), MemberProp::Ident(exports)) = (&*object.obj, &object.prop) else {
+        return None;
+    };
+    let Expr::Ident(local) = &*n.right else {
+        return None;
+    };
+    (module.sym == "module" && exports.sym == "exports").then(|| (name.sym.clone(), local))
 }
 
 fn mem_expr_from_assign(n: &AssignExpr) -> Option<&MemberExpr> {
@@ -4896,22 +4974,15 @@ impl Environment {
         if depth > MAX_REEXPORT_DEPTH || visiting.iter().any(|(m, n)| *m == module && n == name) {
             return None;
         }
-        // an export that only names an imported binding stays `Undefined`; keep looking for it
-        let direct = self.module_export(module, name);
-        if let Some(def) = direct
-            && !matches!(self.def_ref(self.resolve_alias(def)), DefKind::Undefined)
-        {
+        // a module's own export always wins over `export *`, whatever its value
+        if let Some(def) = self.module_export(module, name) {
             return Some(def);
         }
-        let Some(reexports) = self.reexports.get(module) else {
-            return direct;
-        };
+        let reexports = self.reexports.get(module)?;
         visiting.push((module, name.to_owned()));
         let resolved = self.resolve_forwarded_export(reexports, name, depth, visiting);
         visiting.pop();
-        // an export whose value is not statically known (`export const run = make()`) is still
-        // the module's own export; checkers decide what to do with it
-        resolved.or(direct)
+        resolved
     }
 
     fn resolve_forwarded_export(

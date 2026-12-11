@@ -392,3 +392,223 @@ fn coverage_notes_are_serialized_only_when_present() {
     let json = serde_json::to_value(scan_files(&resolved, "index.missing")).unwrap();
     assert_eq!(json["coverage_notes"][0]["function_key"], "main");
 }
+
+const FETCH: &str = "api.asApp().requestJira(route`/rest/api/3/issue/1`)";
+
+fn authz_proofs(files: &[(&str, &str)]) -> Vec<String> {
+    scan_files(files, "index.handler")
+        .into_vulns()
+        .iter()
+        .filter(|vuln| vuln.check_name().contains("Authorization"))
+        .map(|vuln| vuln.proof().to_owned())
+        .collect()
+}
+
+fn assert_one_finding_without_notes(files: &[(&str, &str)]) {
+    assert_eq!(authz_findings(files), 1, "{files:#?}");
+    assert!(coverage_reasons(files).is_empty(), "{files:#?}");
+}
+
+/// `RESOLVERS` with its handler declared but not exported.
+fn unexported_resolvers() -> String {
+    RESOLVERS.replace("export const handler", "const handler")
+}
+
+#[test]
+fn export_specifier_of_a_function_declaration_is_followed() {
+    let source = format!(
+        "import api, {{ route }} from '@forge/api';\nasync function handler() {{ return {FETCH}; }}\nexport {{ handler }};"
+    );
+    assert_one_finding_without_notes(&[("src/index.js", &source)]);
+}
+
+#[test]
+fn export_specifier_before_the_declaration_is_followed() {
+    let source = format!(
+        "import api, {{ route }} from '@forge/api';\nexport {{ handler }};\nasync function handler() {{ return {FETCH}; }}"
+    );
+    assert_one_finding_without_notes(&[("src/index.js", &source)]);
+}
+
+#[test]
+fn export_specifier_of_a_const_is_followed() {
+    let arrow = format!(
+        "import api, {{ route }} from '@forge/api';\nconst handler = async () => {FETCH};\nexport {{ handler }};"
+    );
+    assert_one_finding_without_notes(&[("src/index.js", &arrow)]);
+    let resolver = format!("{}\nexport {{ handler }};", unexported_resolvers());
+    assert_one_finding_without_notes(&[("src/index.js", &resolver)]);
+}
+
+#[test]
+fn export_specifier_under_a_different_name_exports_only_the_new_name() {
+    let source = format!(
+        "import api, {{ route }} from '@forge/api';\nasync function run() {{ return {FETCH}; }}\nexport {{ run as handler }};"
+    );
+    let files = [("src/index.js", source.as_str())];
+    assert_one_finding_without_notes(&files);
+    assert_eq!(authz_findings_for(&files, "index.run"), 0);
+    let notes = scan_files(&files, "index.run").coverage_notes().len();
+    assert_eq!(notes, 1);
+}
+
+#[test]
+fn reexport_chain_ending_in_an_export_specifier_is_followed() {
+    let implementation = format!(
+        "import api, {{ route }} from '@forge/api';\nasync function run() {{ return {FETCH}; }}\nexport {{ run as handler }};"
+    );
+    assert_one_finding_without_notes(&[
+        ("src/index.js", "export * from './impl';"),
+        ("src/impl.js", &implementation),
+    ]);
+}
+
+#[test]
+fn export_specifier_names_the_module_scope_binding_not_an_inner_one() {
+    let inner_safe = format!(
+        "import api, {{ route }} from '@forge/api';\nfunction register(emitter) {{ const handler = () => 1; emitter.on('x', handler); }}\nasync function handler() {{ return {FETCH}; }}\nexport {{ handler }};"
+    );
+    assert_one_finding_without_notes(&[("src/index.js", &inner_safe)]);
+
+    let inner_unsafe = [
+        format!(
+            "import api, {{ route }} from '@forge/api';\nfunction register(emitter) {{ const handler = async () => {FETCH}; emitter.on('x', handler); }}\nasync function handler() {{ return 1; }}\nexport {{ handler }};"
+        ),
+        format!(
+            "import api, {{ route }} from '@forge/api';\nfunction register(emitter) {{ async function handler() {{ return {FETCH}; }} emitter.on('x', handler); }}\nasync function handler() {{ return 1; }}\nexport {{ handler }};"
+        ),
+        format!(
+            "import api, {{ route }} from '@forge/api';\nasync function handler() {{ return 1; }}\nfunction register(emitter) {{ async function handler() {{ return {FETCH}; }} emitter.on('x', handler); }}\nexport {{ handler }};"
+        ),
+    ];
+    for source in &inner_unsafe {
+        let files = [("src/index.js", source.as_str())];
+        assert_eq!(authz_findings(&files), 0, "{source}");
+        assert!(coverage_reasons(&files).is_empty(), "{source}");
+    }
+}
+
+#[test]
+fn local_variable_of_a_star_exported_module_is_not_an_export() {
+    let utils = [
+        "export function register(emitter) { const handler = () => 1; emitter.on('x', handler); }",
+        "import { create } from 'some-lib';\nconst handler = create();\nexport function log() { return handler; }",
+    ];
+    for utils in utils {
+        let files = [
+            (
+                "src/index.js",
+                "export * from './resolvers';\nexport * from './utils';",
+            ),
+            ("src/resolvers.js", RESOLVERS),
+            ("src/utils.js", utils),
+        ];
+        let proofs = authz_proofs(&files);
+        assert_eq!(proofs.len(), 1, "{utils}: {proofs:?}");
+        assert!(proofs[0].contains("getIssue"), "{utils}: {proofs:?}");
+        assert!(coverage_reasons(&files).is_empty(), "{utils}");
+    }
+}
+
+#[test]
+fn local_variable_does_not_shadow_an_export_star() {
+    let files = [
+        (
+            "src/index.js",
+            "export * from './resolvers';\nfunction register(emitter) { const handler = () => 1; emitter.on('x', handler); }",
+        ),
+        ("src/resolvers.js", RESOLVERS),
+    ];
+    assert_eq!(authz_findings(&files), 1);
+}
+
+#[test]
+fn commonjs_exports_of_a_const_are_followed() {
+    let body = format!(
+        "import api, {{ route }} from '@forge/api';\nconst handler = async () => {FETCH};\n"
+    );
+    for (file, export) in [
+        ("src/index.js", "module.exports = { handler };"),
+        ("src/index.js", "module.exports.handler = handler;"),
+        ("src/index.js", "exports.handler = handler;"),
+        ("src/index.ts", "export = { handler };"),
+    ] {
+        let source = format!("{body}{export}");
+        assert_one_finding_without_notes(&[(file, &source)]);
+    }
+}
+
+#[test]
+fn commonjs_export_under_a_different_name_is_followed() {
+    let source = format!(
+        "import api, {{ route }} from '@forge/api';\nconst run = async () => {FETCH};\nmodule.exports = {{ handler: run }};"
+    );
+    assert_one_finding_without_notes(&[("src/index.js", &source)]);
+}
+
+#[test]
+fn own_export_wins_over_export_star_in_either_order() {
+    let star = "export * from './other';";
+    for source in [
+        format!("{star}\n{RESOLVERS}"),
+        format!("{RESOLVERS}\n{star}"),
+    ] {
+        let files = [
+            ("src/index.js", source.as_str()),
+            ("src/other.js", OTHER_RESOLVERS),
+        ];
+        let proofs = authz_proofs(&files);
+        assert_eq!(proofs.len(), 1, "{source}: {proofs:?}");
+        assert!(proofs[0].contains("getIssue"), "{source}: {proofs:?}");
+    }
+}
+
+#[test]
+fn own_export_with_an_opaque_value_is_not_replaced_by_an_export_star() {
+    let star = "export * from './other';";
+    let own = "import { wrap } from 'some-middleware';\nexport const handler = wrap(() => 1);";
+    for source in [format!("{own}\n{star}"), format!("{star}\n{own}")] {
+        let files = [
+            ("src/index.js", source.as_str()),
+            ("src/other.js", OTHER_RESOLVERS),
+        ];
+        assert!(
+            !authz_proofs(&files)
+                .iter()
+                .any(|proof| proof.contains("getProject")),
+            "{source}"
+        );
+        assert_eq!(
+            coverage_reasons(&files),
+            vec!["`handler` in src/index.js could not be statically resolved to a function"],
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn imported_binding_that_is_exported_wins_over_export_star() {
+    let files = [
+        (
+            "src/index.js",
+            "import { handler } from './resolvers';\nexport * from './other';\nexport { handler };",
+        ),
+        ("src/resolvers.js", RESOLVERS),
+        ("src/other.js", OTHER_RESOLVERS),
+    ];
+    let proofs = authz_proofs(&files);
+    assert_eq!(proofs.len(), 1, "{proofs:?}");
+    assert!(proofs[0].contains("getIssue"), "{proofs:?}");
+}
+
+#[test]
+fn binding_that_is_never_exported_is_not_an_entrypoint() {
+    let source =
+        format!("import api, {{ route }} from '@forge/api';\nconst handler = async () => {FETCH};");
+    let files = [("src/index.js", source.as_str())];
+    assert_eq!(authz_findings(&files), 0);
+    assert_eq!(
+        coverage_reasons(&files),
+        vec!["no export named `handler` could be found in src/index.js"]
+    );
+}
