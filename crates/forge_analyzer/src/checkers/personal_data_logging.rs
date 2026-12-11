@@ -20,12 +20,16 @@ use std::{
 use smallvec::SmallVec;
 use swc_core::common::{FileName, SourceMap, SourceMapper};
 
+mod catalogue;
+mod policy;
+pub use policy::PersonalDataPolicy;
+
 use crate::{
     definitions::{DefId, Environment},
     interp::{Checker, EntryKind, Interp, Runner, WithCallStack},
     ir::{ConsoleMethod, Inst, Intrinsic, Location, Operand, Rvalue},
     reporter::{IntoVuln, Reporter, Severity, Vulnerability},
-    taint::{FlowValue, Taint, TaintDataflow, TaintPolicy, TaintReader, visit_taint_call},
+    taint::{Taint, TaintDataflow, visit_taint_call},
 };
 
 /// The kind of personal data a console call logs.
@@ -152,22 +156,6 @@ pub fn check_name(
 /// catalogue rows that put each kind there.
 type SinkEvidence =
     Rc<RefCell<BTreeMap<(DefId, Location), BTreeMap<PersonalDataKind, BTreeSet<String>>>>>;
-
-/// The taint policy of the personal-data scanner.
-#[derive(Clone, Debug, Default)]
-pub struct PersonalDataPolicy;
-
-impl TaintPolicy for PersonalDataPolicy {
-    type Facts = Taint;
-
-    fn intrinsic_value(&self, _intrinsic: &Intrinsic) -> FlowValue<Taint> {
-        FlowValue::default()
-    }
-
-    fn is_violation(&self, _inst: &Inst, _values: &TaintReader<'_, Self>) -> bool {
-        false
-    }
-}
 
 /// Where a console call is: a line and column, or the IR location when the
 /// instruction has no source span.
@@ -473,7 +461,7 @@ impl<'cx> Runner<'cx> for PersonalDataLoggingChecker {
     fn dataflow(&self, _interp: &Interp<'cx, Self>) -> Self::Dataflow {
         // Each entry point is solved afresh, and so is what it found.
         self.evidence.borrow_mut().clear();
-        TaintDataflow::new(PersonalDataPolicy)
+        TaintDataflow::new(PersonalDataPolicy::new(Rc::clone(&self.evidence)))
     }
 
     fn visit_intrinsic(
