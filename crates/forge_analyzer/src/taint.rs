@@ -91,6 +91,17 @@ pub trait TaintPolicy: Sized {
     const TAINT_RESOLVER_INPUT: bool = false;
 
     fn intrinsic_value(&self, intrinsic: &Intrinsic) -> FlowValue<Self::Facts>;
+    /// `intrinsic_value` for a policy that tells intrinsics of one kind apart by
+    /// their operands, such as an API call by its route: `site.static_route`
+    /// reads the text of a route operand. The default ignores the operands.
+    fn intrinsic_value_at(
+        &self,
+        _site: &InstSite<'_>,
+        intrinsic: &Intrinsic,
+        _args: &[Operand],
+    ) -> FlowValue<Self::Facts> {
+        self.intrinsic_value(intrinsic)
+    }
     /// Observe the state before the instruction, never a joined function exit.
     fn is_violation(&self, inst: &Inst, values: &TaintReader<'_, Self>) -> bool;
     /// Track writes and copies of known property paths independently.
@@ -106,6 +117,22 @@ pub trait TaintPolicy: Sized {
         _name: Option<&str>,
     ) -> FlowValue<Self::Facts> {
         base
+    }
+
+    /// `property_value` for the whole path a read cannot resolve to a tracked
+    /// property, so a policy that follows a typed shape sees every step of
+    /// `issue.fields.reporter.displayName` rather than only the last. `path` is
+    /// never empty; a segment is `None` when it is computed. The default reads
+    /// only the last segment, as `property_value` does.
+    fn property_value_path(
+        &self,
+        base: FlowValue<Self::Facts>,
+        path: &[Option<&str>],
+    ) -> FlowValue<Self::Facts> {
+        match path.last() {
+            Some(name) => self.property_value(base, *name),
+            None => base,
+        }
     }
 
     fn binary_value(
@@ -192,6 +219,50 @@ pub struct InstSite<'a> {
     pub body: &'a Body,
     pub def: DefId,
     pub location: Location,
+    layout: &'a Bindings,
+}
+
+/// The text of a route an operand holds before the program runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StaticRoute {
+    /// A literal's text, or a template's text up to its first substitution.
+    pub text: String,
+    /// Whether `text` is the whole route, rather than its prefix.
+    pub complete: bool,
+}
+
+/// How many aliases `static_route` follows.
+const MAX_ROUTE_ALIASES: usize = 4;
+
+impl InstSite<'_> {
+    /// The route `operand` holds: a string literal, a template (tagged or not)
+    /// up to its first substitution, or a variable that is assigned one of
+    /// those exactly once. A route built any other way is `None`.
+    pub fn static_route(&self, operand: &Operand) -> Option<StaticRoute> {
+        let mut operand = operand;
+        for _ in 0..=MAX_ROUTE_ALIASES {
+            if let Operand::Lit(literal) = operand {
+                return match literal {
+                    Literal::Str(text) => Some(StaticRoute {
+                        text: text.to_string(),
+                        complete: true,
+                    }),
+                    _ => None,
+                };
+            }
+            match self.layout.single_assignment(self.body, operand)? {
+                Rvalue::Read(alias) => operand = alias,
+                Rvalue::Template(template) => {
+                    return Some(StaticRoute {
+                        text: template.quasis.first()?.to_string(),
+                        complete: template.exprs.is_empty() && template.quasis.len() == 1,
+                    });
+                }
+                _ => return None,
+            }
+        }
+        None
+    }
 }
 
 /// The body whose block is being entered.
@@ -214,6 +285,9 @@ pub struct EntryInput<'a> {
     /// when the argument is unsupported.
     pub argument: DefId,
     pub supported: bool,
+    /// The manifest events a product-event entrypoint subscribes to, such as
+    /// `avi:jira:created:user`, when the scanner passed them to the interpreter.
+    pub events: &'a [String],
 }
 
 /// An unmodelled call, as `TaintPolicy::method_value` sees it.
@@ -530,6 +604,11 @@ struct Bindings {
     /// The location of each temporary's only whole assignment, so literal
     /// arguments such as `-4` can be read back out of the IR.
     temps: BTreeMap<VarId, Option<Location>>,
+    /// The location of each binding's only whole assignment, through any of the
+    /// variables that name it, as for `temps`. Only `single_assignment` reads
+    /// it, so existing readers of `temps` see no change. A write from another
+    /// function is not seen here.
+    assigned_once: BTreeMap<DefId, Option<Location>>,
     /// Array literals of strings, such as `['token']`, which lower to index
     /// writes like `%a["0"] = "token"` to a fresh local that is never assigned
     /// whole. `None` once any other write is seen.
@@ -545,6 +624,7 @@ impl Bindings {
             }
         }
         let mut temps = BTreeMap::new();
+        let mut assigned_once = BTreeMap::<DefId, Option<Location>>::new();
         let mut strings = BTreeMap::<_, Option<SmallVec<_>>>::new();
         for (bb, block) in body.iter_blocks_enumerated() {
             for (idx, inst) in block.iter().enumerate() {
@@ -554,6 +634,14 @@ impl Bindings {
                 let Base::Var(id) = var.base else {
                     continue;
                 };
+                if var.projections.is_empty()
+                    && let Some(binding) = variable_def(&body.vars[id])
+                {
+                    assigned_once
+                        .entry(binding)
+                        .and_modify(|location| *location = None)
+                        .or_insert(Some(Location::new(bb, idx as u32)));
+                }
                 let temp = matches!(body.vars[id], VarKind::Temp { .. });
                 if !temp && !matches!(body.vars[id], VarKind::LocalDef(_)) {
                     continue;
@@ -588,6 +676,7 @@ impl Bindings {
             aliases,
             args: argument_vars(body).map(|(id, _)| id).collect(),
             temps,
+            assigned_once,
             strings,
         }
     }
@@ -601,6 +690,23 @@ impl Bindings {
             return None;
         }
         let location = (*self.temps.get(&var.as_var_id()?)?)?;
+        Some(body.block(location.block).insts[location.stmt as usize].rvalue())
+    }
+
+    /// The value assigned to a temporary or a binding read whole by `operand`,
+    /// when that is its only whole assignment in this function.
+    fn single_assignment<'b>(&self, body: &'b Body, operand: &Operand) -> Option<&'b Rvalue> {
+        let Operand::Var(var) = operand else {
+            return None;
+        };
+        if !var.projections.is_empty() {
+            return None;
+        }
+        let id = var.as_var_id()?;
+        let location = match self.temps.get(&id) {
+            Some(location) => (*location)?,
+            None => (*self.assigned_once.get(&variable_def(&body.vars[id])?)?)?,
+        };
         Some(body.block(location.block).insts[location.stmt as usize].rvalue())
     }
 
@@ -789,11 +895,17 @@ impl<P: TaintPolicy> TaintDataflow<P> {
         if !base.reachable {
             return base;
         }
-        match rest.last() {
-            None => base,
-            Some(Projection::Known(name)) => self.policy.property_value(base, Some(name)),
-            Some(Projection::Computed(_)) => self.policy.property_value(base, None),
+        if rest.is_empty() {
+            return base;
         }
+        let path: SmallVec<[Option<&str>; 4]> = rest
+            .iter()
+            .map(|projection| match projection {
+                Projection::Known(name) => Some(&**name),
+                Projection::Computed(_) => None,
+            })
+            .collect();
+        self.policy.property_value_path(base, &path)
     }
 
     fn subtree(&self, object: &TrackedValue<P::Facts>, path: &[Atom]) -> TrackedValue<P::Facts> {
@@ -802,13 +914,12 @@ impl<P: TaintPolicy> TaintDataflow<P> {
             .rev()
             .find_map(|len| Some((fields?.get(&path[..len])?.clone(), &path[len..])))
             .unwrap_or((object.root.clone(), path));
-        let root = rest.last().map_or(base.clone(), |name| {
-            if base.reachable {
-                self.policy.property_value(base.clone(), Some(name))
-            } else {
-                base.clone()
-            }
-        });
+        let root = if rest.is_empty() || !base.reachable {
+            base.clone()
+        } else {
+            let path: SmallVec<[Option<&str>; 4]> = rest.iter().map(|name| Some(&**name)).collect();
+            self.policy.property_value_path(base.clone(), &path)
+        };
         TrackedValue {
             root,
             fields: fields.and_then(|fields| fields_under(fields, path)),
@@ -1168,6 +1279,7 @@ impl<'cx, P: TaintPolicy + Default> Dataflow<'cx> for TaintDataflow<P> {
             P::TAINT_RESOLVER_INPUT && matches!(interp.entry.kind, EntryKind::Resolver(..)),
             interp.call_uncalled,
             (interp.entry.contract, interp.entry.input_category),
+            &interp.entry.product_events,
         );
         let mut solver = Solver::new(&program);
         solver.run();
@@ -1189,6 +1301,18 @@ struct Site<'a> {
     body: &'a Body,
     layout: &'a Bindings,
     def: DefId,
+}
+
+impl<'a> Site<'a> {
+    fn at(&self, location: Location) -> InstSite<'a> {
+        InstSite {
+            env: self.env,
+            body: self.body,
+            def: self.def,
+            location,
+            layout: self.layout,
+        }
+    }
 }
 
 impl<P: TaintPolicy> TaintDataflow<P> {
@@ -1219,7 +1343,10 @@ impl<P: TaintPolicy> TaintDataflow<P> {
                 .iter()
                 .fold(FlowValue::default(), |value, op| value.combine(&read(op)))
                 .into(),
-            Rvalue::Intrinsic(intrinsic, _) => self.policy.intrinsic_value(intrinsic).into(),
+            Rvalue::Intrinsic(intrinsic, args) => self
+                .policy
+                .intrinsic_value_at(&site.at(location), intrinsic, args)
+                .into(),
             Rvalue::Call(callee, args) => self
                 .lodash_call(site.env, site.body, site.layout, frame, callee, args)
                 .unwrap_or_else(|| {
@@ -1325,6 +1452,7 @@ impl<'a, P: TaintPolicy> Program<'a, P> {
         tainted_request: bool,
         call_uncalled: bool,
         (contract, category): (InvocationContract, InputCategory),
+        events: &[String],
     ) -> Self {
         let bindings: BTreeMap<_, _> = env
             .bodies()
@@ -1444,6 +1572,7 @@ impl<'a, P: TaintPolicy> Program<'a, P> {
                             position,
                             argument,
                             supported: !entry_body.unsupported_arguments.contains(&argument),
+                            events,
                         };
                         Some((argument, dataflow.policy.entry_argument(&input)?))
                     },
@@ -1616,16 +1745,9 @@ impl<'a, P: TaintPolicy> Solver<'a, P> {
                 frame: &frame,
             };
             if dataflow.policy.is_violation(inst, &values)
-                || dataflow.policy.is_violation_at(
-                    &InstSite {
-                        env,
-                        body,
-                        def,
-                        location,
-                    },
-                    inst,
-                    &values,
-                )
+                || dataflow
+                    .policy
+                    .is_violation_at(&site.at(location), inst, &values)
             {
                 block_findings.insert(location);
             }

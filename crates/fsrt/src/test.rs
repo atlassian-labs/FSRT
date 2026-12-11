@@ -17,6 +17,7 @@ mod arbitrary_code_execution;
 mod call_chains;
 mod call_facts;
 mod captured_values;
+mod engine_hooks;
 mod entry_resolution;
 mod legacy_callbacks;
 mod outside_src;

@@ -892,6 +892,7 @@ pub(crate) fn scan_directory<'a>(
             // interpreter. A sink reached from several entrypoints is one finding.
             let mut interp = interpreters.create::<PersonalDataLoggingChecker>(false);
             interp.set_input_category(entry_input_category(func));
+            interp.set_product_events(func.product_events.iter().map(|e| e.to_string()).collect());
             if let Err(err) = interp.run_checker_with_contract(
                 func.invocation_def,
                 &mut personal_data_logging_checker,
