@@ -21,6 +21,7 @@ mod argfile;
 mod call_chains;
 mod call_facts;
 mod captured_values;
+mod engine_hooks;
 mod entry_resolution;
 mod first_party_outside_src;
 mod harness;

@@ -42,4 +42,5 @@ regex.workspace = true
 [dev-dependencies]
 argfile.workspace = true
 clap.workspace = true
+smallvec.workspace = true
 time.workspace = true

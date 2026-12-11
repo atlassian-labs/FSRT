@@ -875,6 +875,7 @@ dependencies = [
  "fsrt_cli",
  "regex",
  "serde_json",
+ "smallvec",
  "swc_core",
  "time",
  "tracing",
