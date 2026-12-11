@@ -20,6 +20,7 @@ mod captured_values;
 mod entry_resolution;
 mod legacy_callbacks;
 mod outside_src;
+mod personal_data_logging;
 mod resolver_registration;
 mod secret_logging;
 mod secret_logging_storage;
@@ -347,7 +348,11 @@ fn scanners_parse_as_typed_list() {
 #[test]
 fn opt_in_scanners_run_only_when_selected() {
     let unselected = Args::parse_from(["fsrt"]);
-    for scanner in [Scanner::SecretLogging, Scanner::SqlInjection] {
+    for scanner in [
+        Scanner::SecretLogging,
+        Scanner::SqlInjection,
+        Scanner::PersonalDataLogging,
+    ] {
         assert!(!unselected.scanner_enabled(scanner), "{scanner:?}");
     }
     for scanner in [
@@ -374,7 +379,7 @@ fn scanners_help_says_which_scanners_run_only_when_selected() {
 
     assert!(
         help.contains(
-            "except secret-logging, arbitrary-code-execution and sql-injection, which only run when selected"
+            "except secret-logging, arbitrary-code-execution, sql-injection and personal-data-logging, which only run when selected"
         ),
         "{help}"
     );
