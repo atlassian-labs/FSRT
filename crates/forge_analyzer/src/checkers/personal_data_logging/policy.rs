@@ -123,11 +123,6 @@ fn clean() -> Value {
 const CONTENT_PRESERVING_METHODS: &[&str] = &[
     "json",
     "text",
-    "get",
-    "at",
-    "find",
-    "pop",
-    "shift",
     "flat",
     "concat",
     "join",
@@ -147,11 +142,6 @@ const CONTENT_PRESERVING_METHODS: &[&str] = &[
     "unshift",
     "add",
     "set",
-    "map",
-    "filter",
-    "flatMap",
-    "forEach",
-    "reduce",
     "reverse",
     "sort",
 ];
