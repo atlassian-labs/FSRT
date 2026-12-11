@@ -34,6 +34,10 @@ Commands:
 
 Run `fsrt --help`, `fsrt remote --help`, or `fsrt remote <COMMAND> --help` for current options.
 
+A manifest entrypoint whose handler file is not found in the app source is skipped
+by every scanner. The JSON report lists each one under `coverage_notes`, so a scan
+that skipped an entrypoint does not look like a clean result.
+
 ### Arbitrary code execution
 
 The `arbitrary-code-execution` scanner reports external input reaching an
@@ -206,7 +210,10 @@ passes its configured policy from `Runner::dataflow`, and can reuse
 existing prototype-pollution checker use that engine, as does the SQL-injection
 scanner (`crates/forge_analyzer/src/sql_injection.rs`), which also uses the
 policy's entry-argument, block-entry, unary, receiver-write and located-sink
-hooks; the defaults propagate
+hooks, as does the personal-data logging scanner
+(`crates/forge_analyzer/src/checkers/personal_data_logging.rs`), which also uses
+`property_value_path` to follow typed shapes such as
+`issue.fields.reporter.displayName`; the defaults propagate
 taint conservatively. The predicate sees values before each instruction; only
 matching sink locations are retained for the diagnostic walk after analysis
 converges. Variable vectors are retained at block boundaries, rather than copied
