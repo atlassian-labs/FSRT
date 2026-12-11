@@ -484,6 +484,9 @@ pub(crate) struct EntryPoint {
     pub(crate) contract: InvocationContract,
     pub(crate) root: Option<DefId>,
     pub(crate) input_category: InputCategory,
+    /// The manifest's event names for a product-event entrypoint, such as
+    /// `avi:jira:created:user`. Empty for any other.
+    pub(crate) product_events: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -1706,6 +1709,13 @@ impl<'cx, C: Runner<'cx>> Interp<'cx, C> {
         self.entry.input_category = category;
     }
 
+    /// Sets the manifest event names the entry point subscribes to, which a
+    /// taint policy sees in `EntryInput::events`. Only a scanner that needs them
+    /// sets them.
+    pub fn set_product_events(&mut self, events: Vec<String>) {
+        self.entry.product_events = events;
+    }
+
     pub fn set_entry(&mut self, file: PathBuf, function: String) {
         self.entry = EntryPoint {
             file,
@@ -1822,6 +1832,7 @@ impl<'cx, C: Runner<'cx>> Interp<'cx, C> {
                     .unwrap_or_else(|| self.env.resolve_alias(def)),
             ),
             input_category: self.entry.input_category,
+            product_events: self.entry.product_events.clone(),
         };
         let Err(error) = self.try_check_function(
             self.env
@@ -1851,6 +1862,7 @@ impl<'cx, C: Runner<'cx>> Interp<'cx, C> {
                 },
                 root: Some(prop),
                 input_category: self.entry.input_category,
+                product_events: self.entry.product_events.clone(),
             };
             if let Err(error) = self.try_check_function(prop, checker) {
                 warn!("Resolver prop {name} failed: {error}");
