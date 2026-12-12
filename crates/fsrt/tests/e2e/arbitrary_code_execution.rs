@@ -629,6 +629,50 @@ fn constructor_of_a_function_is_recognized_through_every_spelling() {
 }
 
 #[test]
+fn constructor_of_a_constructor_is_the_function_constructor() {
+    // The constructor of a value is the function that built it, so a second
+    // `constructor` is the `Function` constructor.
+    for value in ["[]", "{}", "settings", "text"] {
+        assert_execution_findings(
+            &format!(
+                r#"// src/index.js
+            const settings = {{ mode: 'strict' }};
+            const text = 'text';
+            export function run(input) {{
+                ({value}).constructor.constructor(input.source);
+            }}
+        "#
+            ),
+            1,
+        );
+    }
+}
+
+#[test]
+fn constructor_reached_through_a_prototype_is_the_function_constructor() {
+    // `__proto__` names the prototype object that carries the `constructor`
+    // of the value, so a `constructor` after it is the function that built it.
+    for call in [
+        "settings.__proto__.constructor.constructor(input.source)",
+        "settings.constructor.__proto__.constructor(input.source)",
+        "derived.__proto__.constructor.constructor(input.source)",
+    ] {
+        assert_execution_findings(
+            &format!(
+                r#"// src/index.js
+            const settings = {{ mode: 'strict' }};
+            export function run(input) {{
+                const derived = input.payload;
+                {call};
+            }}
+        "#
+            ),
+            1,
+        );
+    }
+}
+
+#[test]
 fn an_alias_of_a_function_is_not_followed_to_its_constructor() {
     // A receiver is classified from its own binding, so an alias of a function
     // and a declaration without a value are not functions.
@@ -709,6 +753,24 @@ fn constructor_of_a_package_import_is_not_a_sink() {
             const fs = require('fs');
             export function run(input) {{
                 {value}.constructor(input.source);
+            }}
+        "#
+            ),
+            0,
+        );
+    }
+}
+
+#[test]
+fn a_function_or_string_literal_receiver_loses_its_constructor_property() {
+    // A member of a literal lowers to the literal, so the property is absent
+    // from the IR.
+    for value in ["function () {}", "() => {}", "'text'"] {
+        assert_execution_findings(
+            &format!(
+                r#"// src/index.js
+            export function run(input) {{
+                ({value}).constructor.constructor(input.source);
             }}
         "#
             ),
