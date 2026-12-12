@@ -582,6 +582,142 @@ fn prototype_of_a_non_function_is_not_the_function_constructor() {
 }
 
 #[test]
+fn constructor_of_a_function_is_the_function_constructor() {
+    // The constructor of any function is the `Function` constructor.
+    for value in ["declared", "expression", "arrow", "Exported"] {
+        assert_execution_findings(
+            &format!(
+                r#"// src/index.js
+            function declared() {{}}
+            const expression = function () {{}};
+            const arrow = () => {{}};
+            export class Exported {{}}
+            export function run(input) {{
+                {value}.constructor(input.source);
+            }}
+        "#
+            ),
+            1,
+        );
+    }
+}
+
+#[test]
+fn constructor_of_a_function_is_recognized_through_every_spelling() {
+    // A bracketed property, a `new` expression and a single-assignment alias
+    // name the same constructor.
+    for call in [
+        "declared['constructor'](input.source)",
+        "new declared.constructor(input.source)",
+        "declared.__proto__.constructor(input.source)",
+        "declared.constructor.constructor(input.source)",
+        "alias(input.source)",
+    ] {
+        assert_execution_findings(
+            &format!(
+                r#"// src/index.js
+            function declared() {{}}
+            const alias = declared.constructor;
+            export function run(input) {{
+                {call};
+            }}
+        "#
+            ),
+            1,
+        );
+    }
+}
+
+#[test]
+fn an_alias_of_a_function_is_not_followed_to_its_constructor() {
+    // A receiver is classified from its own binding, so an alias of a function
+    // and a declaration without a value are not functions.
+    for body in [
+        "function declared() {} const alias = declared; alias.constructor(input.source);",
+        "let undeclared; undeclared.constructor(input.source);",
+    ] {
+        assert_execution_findings(
+            &format!(
+                r#"// src/index.js
+            export function run(input) {{ {body} }}
+        "#
+            ),
+            0,
+        );
+    }
+}
+
+#[test]
+fn constructor_of_a_non_function_is_not_the_function_constructor() {
+    // The constructor of a non-function is Object or Array, and the
+    // `prototype` of a function holds the function itself.
+    for call in [
+        "settings.constructor(input.source)",
+        "new settings.constructor(input.source)",
+        "declared.prototype.constructor(input.source)",
+        "declared.__proto__.__proto__.constructor(input.source)",
+        "settings.constructor.prototype.constructor(input.source)",
+    ] {
+        assert_execution_findings(
+            &format!(
+                r#"// src/index.js
+            const settings = {{ mode: 'strict' }};
+            function declared() {{}}
+            export function run(input) {{
+                {call};
+            }}
+        "#
+            ),
+            0,
+        );
+    }
+}
+
+#[test]
+fn a_constructor_that_is_not_called_with_a_source_is_not_reported() {
+    // A body assembled only from constants carries no source.
+    for statement in [
+        "declared.constructor()",
+        "declared.constructor('return 1')",
+        "declared.constructor('return 1')(input.source)",
+        "console.log(declared.constructor)",
+        "const name = declared.constructor.name",
+    ] {
+        assert_execution_findings(
+            &format!(
+                r#"// src/index.js
+            function declared() {{}}
+            export function run(input) {{
+                {statement};
+            }}
+        "#
+            ),
+            0,
+        );
+    }
+}
+
+#[test]
+fn constructor_of_a_package_import_is_not_a_sink() {
+    // A member of an imported binding is classified as the package.
+    for value in ["readFileSync", "fs", "_"] {
+        assert_execution_findings(
+            &format!(
+                r#"// src/index.js
+            import {{ readFileSync }} from 'fs';
+            import _ from 'lodash';
+            const fs = require('fs');
+            export function run(input) {{
+                {value}.constructor(input.source);
+            }}
+        "#
+            ),
+            0,
+        );
+    }
+}
+
+#[test]
 fn function_constructor_checks_every_argument() {
     // Each parameter name is compiled alongside the body, so a source in the
     // last position still reports.
