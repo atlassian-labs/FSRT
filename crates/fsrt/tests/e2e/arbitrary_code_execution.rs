@@ -673,12 +673,25 @@ fn constructor_reached_through_a_prototype_is_the_function_constructor() {
 }
 
 #[test]
-fn an_alias_of_a_function_is_not_followed_to_its_constructor() {
-    // A receiver is classified from its own binding, so an alias of a function
-    // and a declaration without a value are not functions.
+fn a_declaration_without_a_value_is_not_a_function() {
+    // A receiver is classified from its own binding, so a declaration without
+    // a value is not a function.
+    assert_execution_findings(
+        r#"// src/index.js
+            export function run(input) { let undeclared; undeclared.constructor(input.source); }
+        "#,
+        0,
+    );
+}
+
+#[test]
+fn an_alias_of_a_function_reaches_the_function_constructor() {
+    // A single-assignment alias resolves to the declaration it reads, whose
+    // `constructor` is the `Function` variant.
     for body in [
         "function declared() {} const alias = declared; alias.constructor(input.source);",
-        "let undeclared; undeclared.constructor(input.source);",
+        "const arrow = () => {}; const alias = arrow; alias.constructor(input.source);",
+        "function declared() {} const first = declared; const second = first; second.constructor(input.source);",
     ] {
         assert_execution_findings(
             &format!(
@@ -686,7 +699,48 @@ fn an_alias_of_a_function_is_not_followed_to_its_constructor() {
             export function run(input) {{ {body} }}
         "#
             ),
-            0,
+            1,
+        );
+    }
+}
+
+#[test]
+fn an_alias_declared_at_module_scope_reaches_the_function_constructor() {
+    // A module capture is resolved in the body that owns the binding, so an
+    // alias declared beside the function it reads is followed.
+    for declarations in [
+        "function declared() {} const alias = declared;",
+        "export class Declared {} const alias = Declared;",
+    ] {
+        assert_execution_findings(
+            &format!(
+                r#"// src/index.js
+            {declarations}
+            export function run(input) {{ alias.constructor(input.source); }}
+        "#
+            ),
+            1,
+        );
+    }
+}
+
+#[test]
+fn a_write_to_a_function_declaration_is_resolved_before_the_declaration() {
+    // A reassigned function declaration is classified by the value written to
+    // it, so the package it is given is still recognized.
+    for (write, call) in [
+        ("require('child_process')", "declared.exec(input.source)"),
+        ("require('vm')", "declared.runInNewContext(input.source)"),
+    ] {
+        assert_execution_findings(
+            &format!(
+                r#"// src/index.js
+            function declared() {{}}
+            declared = {write};
+            export function run(input) {{ {call}; }}
+        "#
+            ),
+            1,
         );
     }
 }
