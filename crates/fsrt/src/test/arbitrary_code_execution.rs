@@ -582,6 +582,258 @@ fn prototype_of_a_non_function_is_not_the_function_constructor() {
 }
 
 #[test]
+fn constructor_of_a_function_is_the_function_constructor() {
+    // The constructor of any function is the `Function` constructor.
+    for value in ["declared", "expression", "arrow", "Exported"] {
+        assert_execution_findings(
+            &format!(
+                r#"// src/index.js
+            function declared() {{}}
+            const expression = function () {{}};
+            const arrow = () => {{}};
+            export class Exported {{}}
+            export function run(input) {{
+                {value}.constructor(input.source);
+            }}
+        "#
+            ),
+            1,
+        );
+    }
+}
+
+#[test]
+fn constructor_of_a_function_is_recognized_through_every_spelling() {
+    // A bracketed property, a `new` expression and a single-assignment alias
+    // name the same constructor.
+    for call in [
+        "declared['constructor'](input.source)",
+        "new declared.constructor(input.source)",
+        "declared.__proto__.constructor(input.source)",
+        "declared.constructor.constructor(input.source)",
+        "alias(input.source)",
+    ] {
+        assert_execution_findings(
+            &format!(
+                r#"// src/index.js
+            function declared() {{}}
+            const alias = declared.constructor;
+            export function run(input) {{
+                {call};
+            }}
+        "#
+            ),
+            1,
+        );
+    }
+}
+
+#[test]
+fn constructor_of_a_constructor_is_the_function_constructor() {
+    // The constructor of a value is the function that built it, so a second
+    // `constructor` is the `Function` constructor.
+    for value in ["[]", "{}", "settings", "text"] {
+        assert_execution_findings(
+            &format!(
+                r#"// src/index.js
+            const settings = {{ mode: 'strict' }};
+            const text = 'text';
+            export function run(input) {{
+                ({value}).constructor.constructor(input.source);
+            }}
+        "#
+            ),
+            1,
+        );
+    }
+}
+
+#[test]
+fn constructor_reached_through_a_prototype_is_the_function_constructor() {
+    // `__proto__` names the prototype object that carries the `constructor`
+    // of the value, so a `constructor` after it is the function that built it.
+    for call in [
+        "settings.__proto__.constructor.constructor(input.source)",
+        "settings.constructor.__proto__.constructor(input.source)",
+        "derived.__proto__.constructor.constructor(input.source)",
+    ] {
+        assert_execution_findings(
+            &format!(
+                r#"// src/index.js
+            const settings = {{ mode: 'strict' }};
+            export function run(input) {{
+                const derived = input.payload;
+                {call};
+            }}
+        "#
+            ),
+            1,
+        );
+    }
+}
+
+#[test]
+fn a_declaration_without_a_value_is_not_a_function() {
+    // A receiver is classified from its own binding, so a declaration without
+    // a value is not a function.
+    assert_execution_findings(
+        r#"// src/index.js
+            export function run(input) { let undeclared; undeclared.constructor(input.source); }
+        "#,
+        0,
+    );
+}
+
+#[test]
+fn an_alias_of_a_function_reaches_the_function_constructor() {
+    // A single-assignment alias resolves to the declaration it reads, whose
+    // `constructor` is the `Function` variant.
+    for body in [
+        "function declared() {} const alias = declared; alias.constructor(input.source);",
+        "const arrow = () => {}; const alias = arrow; alias.constructor(input.source);",
+        "function declared() {} const first = declared; const second = first; second.constructor(input.source);",
+    ] {
+        assert_execution_findings(
+            &format!(
+                r#"// src/index.js
+            export function run(input) {{ {body} }}
+        "#
+            ),
+            1,
+        );
+    }
+}
+
+#[test]
+fn an_alias_declared_at_module_scope_reaches_the_function_constructor() {
+    // A module capture is resolved in the body that owns the binding, so an
+    // alias declared beside the function it reads is followed.
+    for declarations in [
+        "function declared() {} const alias = declared;",
+        "export class Declared {} const alias = Declared;",
+    ] {
+        assert_execution_findings(
+            &format!(
+                r#"// src/index.js
+            {declarations}
+            export function run(input) {{ alias.constructor(input.source); }}
+        "#
+            ),
+            1,
+        );
+    }
+}
+
+#[test]
+fn a_write_to_a_function_declaration_is_resolved_before_the_declaration() {
+    // A reassigned function declaration is classified by the value written to
+    // it, so the package it is given is still recognized.
+    for (write, call) in [
+        ("require('child_process')", "declared.exec(input.source)"),
+        ("require('vm')", "declared.runInNewContext(input.source)"),
+    ] {
+        assert_execution_findings(
+            &format!(
+                r#"// src/index.js
+            function declared() {{}}
+            declared = {write};
+            export function run(input) {{ {call}; }}
+        "#
+            ),
+            1,
+        );
+    }
+}
+
+#[test]
+fn constructor_of_a_non_function_is_not_the_function_constructor() {
+    // The constructor of a non-function is Object or Array, and the
+    // `prototype` of a function holds the function itself.
+    for call in [
+        "settings.constructor(input.source)",
+        "new settings.constructor(input.source)",
+        "declared.prototype.constructor(input.source)",
+        "declared.__proto__.__proto__.constructor(input.source)",
+        "settings.constructor.prototype.constructor(input.source)",
+    ] {
+        assert_execution_findings(
+            &format!(
+                r#"// src/index.js
+            const settings = {{ mode: 'strict' }};
+            function declared() {{}}
+            export function run(input) {{
+                {call};
+            }}
+        "#
+            ),
+            0,
+        );
+    }
+}
+
+#[test]
+fn a_constructor_that_is_not_called_with_a_source_is_not_reported() {
+    // A body assembled only from constants carries no source.
+    for statement in [
+        "declared.constructor()",
+        "declared.constructor('return 1')",
+        "declared.constructor('return 1')(input.source)",
+        "console.log(declared.constructor)",
+        "const name = declared.constructor.name",
+    ] {
+        assert_execution_findings(
+            &format!(
+                r#"// src/index.js
+            function declared() {{}}
+            export function run(input) {{
+                {statement};
+            }}
+        "#
+            ),
+            0,
+        );
+    }
+}
+
+#[test]
+fn constructor_of_a_package_import_is_not_a_sink() {
+    // A member of an imported binding is classified as the package.
+    for value in ["readFileSync", "fs", "_"] {
+        assert_execution_findings(
+            &format!(
+                r#"// src/index.js
+            import {{ readFileSync }} from 'fs';
+            import _ from 'lodash';
+            const fs = require('fs');
+            export function run(input) {{
+                {value}.constructor(input.source);
+            }}
+        "#
+            ),
+            0,
+        );
+    }
+}
+
+#[test]
+fn a_function_or_string_literal_receiver_loses_its_constructor_property() {
+    // A member of a literal lowers to the literal, so the property is absent
+    // from the IR.
+    for value in ["function () {}", "() => {}", "'text'"] {
+        assert_execution_findings(
+            &format!(
+                r#"// src/index.js
+            export function run(input) {{
+                ({value}).constructor.constructor(input.source);
+            }}
+        "#
+            ),
+            0,
+        );
+    }
+}
+
+#[test]
 fn function_constructor_checks_every_argument() {
     // Each parameter name is compiled alongside the body, so a source in the
     // last position still reports.

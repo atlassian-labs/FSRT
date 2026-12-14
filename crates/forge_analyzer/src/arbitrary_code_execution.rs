@@ -6,8 +6,8 @@
 //! the analysis cannot account for is floored at `Taint::Unknown`, which
 //! reports; a result is only followed back to the receiver and the arguments
 //! for the members named by `pure_helper`, `pure_builtin`, `pure_global` and
-//! `pure_global_member`. `stores_arguments` names the members that put their
-//! arguments in a receiver held in a variable.
+//! `pure_global_member`. `adds_arguments_to_receiver` names the members that
+//! put their arguments in a receiver held in a variable.
 
 use std::{
     collections::HashSet,
@@ -299,6 +299,12 @@ enum Binding {
     /// A prototype object returned by `getPrototypeOf`, whose `constructor`
     /// property is the `Function` variant that built the inspected function.
     Prototype,
+    /// A value that may hold a function, whose `constructor` property is the
+    /// `Function` variant that built it and whose `__proto__` is its prototype.
+    FunctionValue,
+    /// A value reached through a property, whose `constructor` property is the
+    /// function that built it.
+    Opaque,
     Sink(&'static str),
     /// A binding imported or required from a package, or a value reached
     /// through its properties and calls. `pure` marks a `pure_package`.
@@ -386,6 +392,29 @@ fn binding(
             }
         }
     }
+    // A declared function, closure or class is a value whose `constructor` is
+    // the `Function` variant, so an alias of one reaches that variant through
+    // the read above. A write to the binding is resolved first.
+    if result.is_none()
+        && let VarKind::GlobalRef(def) | VarKind::LocalDef(def) = body.vars[id]
+        && matches!(
+            env.def_ref(def),
+            DefKind::Function(_) | DefKind::Closure(_) | DefKind::Class(_)
+        )
+    {
+        result = Some(Binding::FunctionValue);
+    }
+    // A property of a base the analysis did not resolve is classified by
+    // whether the base may hold a function. `key` stays in `seen` across the
+    // call so a chain of projected aliases is walked once.
+    if result.is_none() && !var.projections.is_empty() {
+        let may_hold_function = may_be_function(env, body, &Operand::with_var(id), seen);
+        result = Some(if may_hold_function {
+            Binding::FunctionValue
+        } else {
+            Binding::Opaque
+        });
+    }
     seen.remove(&key);
     for projection in &var.projections {
         let Projection::Known(name) = projection else {
@@ -404,6 +433,21 @@ fn binding(
             // `Object.getPrototypeOf(function () {}).constructor` reaches the
             // `Function` variant for a generator or an async function.
             Binding::Prototype if name == "constructor" => Some(Binding::Sink("Function")),
+            // `fn.constructor` and `fn.__proto__.constructor` reach the
+            // `Function` variant that built `fn`.
+            Binding::FunctionValue if name == "constructor" => Some(Binding::Sink("Function")),
+            Binding::FunctionValue if name == "__proto__" => Some(Binding::Prototype),
+            // The `constructor` of any other value is the function that built
+            // it, so `[].constructor` is `Array` and
+            // `[].constructor.constructor` is the `Function` variant.
+            Binding::Opaque if name == "constructor" => Some(Binding::FunctionValue),
+            // `[].__proto__` is the prototype object that carries the
+            // `constructor` of `[]`, so `[].__proto__.constructor` is `Array`
+            // and `[].__proto__.constructor.constructor` is the `Function`
+            // variant.
+            Binding::Opaque if name == "__proto__" => Some(Binding::Opaque),
+            // `Function.constructor` is `Function`.
+            Binding::Sink("Function") if name == "constructor" => Some(Binding::Sink("Function")),
             library @ Binding::Library { .. } => Some(library),
             _ => None,
         };
