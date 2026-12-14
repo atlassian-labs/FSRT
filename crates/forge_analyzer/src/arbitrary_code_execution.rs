@@ -392,6 +392,18 @@ fn binding(
             }
         }
     }
+    // A declared function, closure or class is a value whose `constructor` is
+    // the `Function` variant, so an alias of one reaches that variant through
+    // the read above. A write to the binding is resolved first.
+    if result.is_none()
+        && let VarKind::GlobalRef(def) | VarKind::LocalDef(def) = body.vars[id]
+        && matches!(
+            env.def_ref(def),
+            DefKind::Function(_) | DefKind::Closure(_) | DefKind::Class(_)
+        )
+    {
+        result = Some(Binding::FunctionValue);
+    }
     // A property of a base the analysis did not resolve is classified by
     // whether the base may hold a function. `key` stays in `seen` across the
     // call so a chain of projected aliases is walked once.
