@@ -109,9 +109,11 @@ Not covered, on purpose:
   `split`, an encoder, a hash, or an imported or unresolved helper such as
   `maskEmail(x)`) is not reported. The scanner does no masking analysis, so it
   would rather miss a finding than report a value an app has already masked.
-- Reads from Forge storage (`kvs.get`), Confluence user objects, logged JQL,
-  thrown error messages and the `console.table`, `console.dir`, `console.trace`,
-  `console.assert` and `console.group` methods.
+- Reads from Forge storage (`kvs.get`), Confluence user objects returned by the
+  Confluence API, logged JQL, thrown error messages and the `console.table`,
+  `console.dir`, `console.trace`, `console.assert` and `console.group` methods.
+  User fields in Confluence event payloads (`event.user`, history
+  `createdBy` and `ownedBy`, `version.by`) are covered, as account IDs.
 
 The scanner reports personal data logged from code reachable from the app's
 manifest entry points. It does not promise full coverage of an app.

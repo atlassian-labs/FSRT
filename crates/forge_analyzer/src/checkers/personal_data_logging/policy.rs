@@ -138,8 +138,6 @@ const CONTENT_PRESERVING_METHODS: &[&str] = &[
     "toLocaleUpperCase",
     "normalize",
     // Collection plumbing.
-    "push",
-    "unshift",
     "add",
     "set",
     "reverse",
