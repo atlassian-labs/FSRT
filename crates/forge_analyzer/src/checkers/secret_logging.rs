@@ -13,12 +13,14 @@ use tracing::warn;
 
 use crate::{
     definitions::DefId,
-    interp::{Checker, Interp, JoinSemiLattice, Runner, WithCallStack},
-    ir::{BinOp, ConsoleMethod, Inst, Intrinsic, Location, Operand, Projection, Rvalue},
+    interp::{Checker, EntryKind, Interp, JoinSemiLattice, Runner, WithCallStack},
+    ir::{
+        BinOp, Body, ConsoleMethod, Inst, Intrinsic, Location, Operand, Projection, Rvalue, VarKind,
+    },
     reporter::{IntoVuln, Reporter, Severity, Vulnerability},
     taint::{
-        FlowFacts, FlowValue, Taint, TaintDataflow, TaintPolicy, TaintReader, UnresolvedCall,
-        visit_taint_call,
+        FlowFacts, FlowValue, InstSite, Taint, TaintDataflow, TaintPolicy, TaintReader,
+        UnresolvedCall, visit_taint_call,
     },
 };
 
@@ -94,8 +96,25 @@ impl Default for SecretSuffixes {
     }
 }
 
+/// The value a `return` statement returns. Lowering turns every `return value`
+/// into a read assigned to the body's return variable.
+fn returned_operand<'a>(body: &Body, inst: &'a Inst) -> Option<&'a Operand> {
+    match inst {
+        Inst::Assign(var, Rvalue::Read(value))
+            if var
+                .as_var_id()
+                .is_some_and(|id| matches!(body.vars[id], VarKind::Ret)) =>
+        {
+            Some(value)
+        }
+        _ => None,
+    }
+}
+
 /// Values returned by Forge secret storage reads are sources, and console
-/// arguments are sinks. A written property keeps its own taint. Other
+/// arguments and returned values are sinks. Only a resolver's own return
+/// reaches the browser, but the policy flags every return and the checker
+/// keeps those. A written property keeps its own taint. Other
 /// properties read from a secret stay tracked, but only report when the last
 /// property name matches a secret suffix, as in `secret[account].password`.
 #[derive(Clone, Debug, Default)]
@@ -166,6 +185,15 @@ impl TaintPolicy for SecretTaint {
     fn is_violation(&self, inst: &Inst, values: &TaintReader<'_, Self>) -> bool {
         matches!(inst.rvalue(), Rvalue::Intrinsic(Intrinsic::ConsoleLog(_), args)
             if args.iter().any(|arg| values.operand(arg).facts.reports()))
+    }
+
+    fn is_violation_at(
+        &self,
+        site: &InstSite<'_>,
+        inst: &Inst,
+        values: &TaintReader<'_, Self>,
+    ) -> bool {
+        returned_operand(site.body, inst).is_some_and(|value| values.operand(value).facts.reports())
     }
 
     fn tracks_fields(&self) -> bool {
@@ -286,18 +314,29 @@ impl SecretLoggingChecker {
     }
 }
 
+/// Where a secret ends up.
+#[derive(Clone, Copy)]
+enum SecretSink {
+    Console(ConsoleMethod),
+    /// The value a resolver returns to the browser.
+    ResolverReturn,
+}
+
 pub struct SecretLoggingVuln {
     file: PathBuf,
     function: String,
     body: DefId,
     stack: String,
     location: Location,
-    sink: ConsoleMethod,
+    sink: SecretSink,
 }
 
 impl fmt::Display for SecretLoggingVuln {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Secret logged to {}", self.sink)
+        match self.sink {
+            SecretSink::Console(sink) => write!(f, "Secret logged to {sink}"),
+            SecretSink::ResolverReturn => write!(f, "Secret returned by a resolver"),
+        }
     }
 }
 
@@ -312,16 +351,33 @@ impl IntoVuln for SecretLoggingVuln {
         self.function.hash(&mut hasher);
         self.body.hash(&mut hasher);
         self.location.hash(&mut hasher);
-        Vulnerability {
-            check_name: format!("Custom-Check-Secret-Logging-{}", hasher.finish()),
-            description: format!(
-                "A value returned by a Forge secret storage read is logged to {} in {} (entry file {:?}).",
-                self.sink, self.function, self.file
+        let (check_name, description, recommendation, sink) = match self.sink {
+            SecretSink::Console(sink) => (
+                "Custom-Check-Secret-Logging",
+                format!(
+                    "A value returned by a Forge secret storage read is logged to {sink} in {} (entry file {:?}).",
+                    self.function, self.file
+                ),
+                "Remove secrets from console arguments. Log only non-sensitive metadata or an explicitly redacted value.",
+                sink.to_string(),
             ),
-            recommendation: "Remove secrets from console arguments. Log only non-sensitive metadata or an explicitly redacted value.",
+            SecretSink::ResolverReturn => (
+                "Custom-Check-Secret-Returned-By-Resolver",
+                format!(
+                    "A value returned by a Forge secret storage read is returned to the browser by the resolver in {} (entry file {:?}).",
+                    self.function, self.file
+                ),
+                "Do not return secrets from a resolver. Keep them in the backend and return only non-sensitive results, such as whether a secret is set.",
+                "resolver return".to_owned(),
+            ),
+        };
+        Vulnerability {
+            check_name: format!("{check_name}-{}", hasher.finish()),
+            description,
+            recommendation,
             proof: format!(
-                "Secret source: {SOURCES}; sink: {}; call path: {}; IR body: {:?} ({}); IR location: {:?}.",
-                self.sink, self.stack, self.body, self.function, self.location
+                "Secret source: {SOURCES}; sink: {sink}; call path: {}; IR body: {:?} ({}); IR location: {:?}.",
+                self.stack, self.body, self.function, self.location
             ),
             severity: Severity::High,
             marketplace_security_requirement: "Requirement 5",
@@ -374,15 +430,27 @@ impl<'cx> Runner<'cx> for SecretLoggingChecker {
         inst: &'cx Inst,
         state: &Self::State,
     ) -> ControlFlow<(), Self::State> {
-        if let Rvalue::Intrinsic(Intrinsic::ConsoleLog(sink), _) = inst.rvalue()
+        let sink = match inst.rvalue() {
+            Rvalue::Intrinsic(Intrinsic::ConsoleLog(sink), _) => Some(SecretSink::Console(*sink)),
+            // Only the resolver callback's own return reaches the browser. A
+            // helper's return is read by its caller, which is checked in turn.
+            _ if matches!(interp.entry().kind, EntryKind::Resolver(..))
+                && interp.callstack().is_empty()
+                && returned_operand(interp.body(), inst).is_some() =>
+            {
+                Some(SecretSink::ResolverReturn)
+            }
+            _ => None,
+        };
+        if let Some(sink) = sink
             && interp.instruction_has_finding(def, loc)
             && self.reported.insert((def, loc))
         {
             let entry = &interp.entry().kind;
             let mut path = vec![match entry {
-                crate::interp::EntryKind::Function(name) => name.clone(),
-                crate::interp::EntryKind::Resolver(name, method) => format!("{name}.{method}"),
-                crate::interp::EntryKind::Empty => String::new(),
+                EntryKind::Function(name) => name.clone(),
+                EntryKind::Resolver(name, method) => format!("{name}.{method}"),
+                EntryKind::Empty => String::new(),
             }];
             path.extend(
                 interp
@@ -396,7 +464,7 @@ impl<'cx> Runner<'cx> for SecretLoggingChecker {
                 body: def,
                 stack: path.join(" -> "),
                 location: loc,
-                sink: *sink,
+                sink,
             });
         }
         self.visit_rvalue(interp, inst.rvalue(), def, loc, state)

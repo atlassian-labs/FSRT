@@ -77,7 +77,9 @@ fsrt --scanners secret,sql-injection ./my-forge-app
 The `secret-logging` scanner reports values returned by `getSecret` on the `kvs`
 export (named or default) of `@forge/kvs`, or on the legacy `storage` export of
 `@forge/api`, when they reach `console.log`, `console.info`, `console.warn`,
-`console.error` or `console.debug`. It is disabled by default; select it
+`console.error` or `console.debug`. It also reports such a value when a resolver
+returns it to the browser (see [Secret returned by a
+resolver](#secret-returned-by-a-resolver)). It is disabled by default; select it
 explicitly, alone or with other scanners:
 
 ```sh
@@ -138,6 +140,36 @@ or array literals. They are recognized when imported from `lodash` or `lodash-es
 secret read whole has no tracked properties, so `omit(secret, ['password'])` is
 still reported. `lodash/fp`, `require('lodash')` and other libraries' `omit`
 propagate like any other unresolved call.
+
+#### Secret returned by a resolver
+
+The same `secret-logging` scanner also reports a value returned by `getSecret`
+that a resolver returns to the browser, as `Custom-Check-Secret-Returned-By-Resolver-*`
+(High, Requirement 5). Resolver callbacks registered with `resolver.define` or
+`makeResolver` are checked, and only the callback's own `return` is a sink:
+
+```js
+import Resolver from '@forge/resolver';
+import { kvs } from '@forge/kvs';
+
+const resolver = new Resolver();
+resolver.define('getConfig', async () => {
+  const token = await kvs.getSecret('token');
+  return { email, token }; // reported
+});
+export const handler = resolver.getDefinitions();
+```
+
+It uses the same sources, property rules and redaction rules as secret logging,
+so `{ configured: Boolean(token) }`, `token.slice(-4)` and a digest are clean,
+while `token.trim()` and an object or array holding the secret are reported. A
+secret that a helper returns to the resolver is reported where the resolver
+returns it, not in the helper. A return in a Forge function that is not a
+resolver, such as a trigger, is not a sink. Every `return` that can carry a
+secret is its own finding, including one on a single branch. The check follows
+the secret by data flow only: an encrypted value, or configuration that happens
+to be stored as a secret, is still reported, and a value that is not read from
+`getSecret` is never reported because of its name.
 
 The shared engine in `crates/forge_analyzer/src/taint.rs` propagates taint for a
 scanner's `TaintPolicy`: its sources, property reads (`property_taint`, and

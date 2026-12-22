@@ -22,6 +22,7 @@ mod outside_src;
 mod resolver_registration;
 mod secret_logging;
 mod secret_logging_storage;
+mod secret_returned_by_resolver;
 mod sql_call_paths;
 mod sql_escapers;
 mod sql_origins;
