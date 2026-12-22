@@ -45,6 +45,7 @@ fn kind_of(description: &str) -> &'static str {
         ("A user's display name", "name"),
         ("A user's email address", "email"),
         ("An Atlassian account ID", "account-id"),
+        ("User-generated content", "ugc"),
     ]
     .into_iter()
     .find(|(noun, _)| description.starts_with(noun))
@@ -469,6 +470,58 @@ fn a_function_subscribed_to_several_events_sees_the_shapes_of_each() {
             "console.log(event.user.displayName); console.log(event.issue.fields.creator.accountId);"
         ),
         ["account-id", "name"]
+    );
+}
+
+#[test]
+fn issue_and_comment_text_is_reported_only_with_the_hidden_option() {
+    let option = "--personal-data-logging-user-content";
+    for (event, read) in [
+        ("avi:jira:created:issue", "event.issue.fields.summary"),
+        (
+            "avi:jira:created:issue",
+            "event.issue.fields.parent.fields.summary",
+        ),
+        ("avi:jira:commented:issue", "event.comment.body"),
+    ] {
+        let source = format!("export function run(event) {{ console.log({read}); }}");
+        let scan = |options: &[&str]| kinds(&scan_with(&source, event_manifest(&[event]), options));
+        assert_eq!(scan(&[]), NONE, "{read}");
+        assert_eq!(scan(&[option]), ["ugc"], "{read}");
+        // It adds to the chosen kinds.
+        assert_eq!(
+            scan(&["--personal-data-logging-kinds", "email", option]),
+            ["ugc"],
+            "{read}"
+        );
+    }
+    // An issue event has no comment.
+    assert_eq!(
+        kinds(&scan_with(
+            "export function run(event) { console.log(event.comment.body); }",
+            event_manifest(&["avi:jira:created:issue"]),
+            &[option],
+        )),
+        NONE
+    );
+}
+
+#[test]
+fn issue_and_comment_text_does_not_change_the_other_findings() {
+    let source = "export function run(event) {
+        console.log(event.issue.fields.summary, event.issue.fields.creator.accountId);
+    }";
+    let scan =
+        |options: &[&str]| scan_with(source, event_manifest(&["avi:jira:created:issue"]), options);
+    let without = scan(&[]);
+    let with = scan(&["--personal-data-logging-user-content"]);
+    assert_eq!(kinds(&without), ["account-id"]);
+    assert_eq!(kinds(&with), ["account-id", "ugc"]);
+    let name = without.into_vulns()[0].check_name();
+    assert!(
+        with.into_vulns()
+            .iter()
+            .any(|vuln| vuln.check_name() == name)
     );
 }
 

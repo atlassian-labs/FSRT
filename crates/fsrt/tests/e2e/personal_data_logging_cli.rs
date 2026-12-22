@@ -69,6 +69,7 @@ fn help_lists_personal_data_logging_options_under_their_own_heading() {
     assert!(help.contains("Personal data logging (--scanners personal-data-logging):"));
     assert!(help.contains("--personal-data-logging-kinds <KINDS>"));
     assert!(help.contains("[default: name email account-id]"));
+    assert!(!help.contains("personal-data-logging-user-content"));
     // Usernames and session IDs are not kinds of this scanner.
     assert!(!help.contains("username"));
     assert!(!help.contains("session-id"));

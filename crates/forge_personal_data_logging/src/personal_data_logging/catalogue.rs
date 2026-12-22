@@ -53,6 +53,7 @@ enum KindName {
     Name,
     Email,
     AccountId,
+    Ugc,
 }
 
 impl From<KindName> for PersonalDataKind {
@@ -61,6 +62,7 @@ impl From<KindName> for PersonalDataKind {
             KindName::Name => Self::Name,
             KindName::Email => Self::Email,
             KindName::AccountId => Self::AccountId,
+            KindName::Ugc => Self::Ugc,
         }
     }
 }

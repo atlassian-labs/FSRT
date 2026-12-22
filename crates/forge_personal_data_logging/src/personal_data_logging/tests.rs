@@ -48,7 +48,7 @@ fn fnv1a64_matches_the_published_vectors() {
 #[test]
 fn kind_ids_are_pinned() {
     let ids: Vec<_> = PersonalDataKind::ALL.iter().map(|kind| kind.id()).collect();
-    assert_eq!(ids, ["name", "email", "account-id"]);
+    assert_eq!(ids, ["name", "email", "account-id", "ugc"]);
 }
 
 #[test]

@@ -1,7 +1,8 @@
 //! Personal data written to the console, as a policy on the shared taint tracker.
 //!
 //! A finding is one console call that logs one kind of personal data (a name, an
-//! email address or an Atlassian account ID) read from a source the scanner knows. A scanner finding is keyed by its check name, which
+//! email address, an Atlassian account ID, or issue or comment text) read from a
+//! source the scanner knows. A scanner finding is keyed by its check name, which
 //! partners dispute and Ecoscanner ticket by, so the name is derived only from
 //! things that change when the *finding* changes: where the console call is, how
 //! it logs and what kind of personal data it carries. See [`check_name`].
@@ -40,10 +41,12 @@ pub enum PersonalDataKind {
     Name,
     Email,
     AccountId,
+    /// User-generated content: the text of an issue or a comment.
+    Ugc,
 }
 
 impl PersonalDataKind {
-    pub const ALL: [Self; 3] = [Self::Name, Self::Email, Self::AccountId];
+    pub const ALL: [Self; 4] = [Self::Name, Self::Email, Self::AccountId, Self::Ugc];
 
     /// The kind's identifier. It is part of the check name's hash input, so
     /// changing one renames every finding of that kind.
@@ -52,6 +55,7 @@ impl PersonalDataKind {
             Self::Name => "name",
             Self::Email => "email",
             Self::AccountId => "account-id",
+            Self::Ugc => "ugc",
         }
     }
 
@@ -60,6 +64,7 @@ impl PersonalDataKind {
             Self::Name => "A user's display name",
             Self::Email => "A user's email address",
             Self::AccountId => "An Atlassian account ID",
+            Self::Ugc => "User-generated content (issue or comment text)",
         }
     }
 
@@ -73,6 +78,9 @@ impl PersonalDataKind {
             }
             Self::AccountId => {
                 "Log an Atlassian account ID only when it is needed for support, and avoid pairing it with other identifiers. Otherwise log a one-way hash or a value cut to at most 12 characters."
+            }
+            Self::Ugc => {
+                "Do not log user-generated content such as issue or comment text. Log an identifier of the item instead."
             }
         }
     }

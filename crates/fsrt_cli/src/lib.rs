@@ -96,6 +96,11 @@ pub struct PersonalDataLoggingArgs {
         ]
     )]
     pub kinds: Vec<PersonalDataKind>,
+
+    /// Also report issue summaries and comment text from product events. Hidden
+    /// because it is not settled whether they count as personal data.
+    #[arg(long = "personal-data-logging-user-content", hide = true)]
+    pub user_content: bool,
 }
 
 #[derive(Parser, Debug)]

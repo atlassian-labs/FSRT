@@ -1,7 +1,7 @@
 # The sources of personal data the personal-data logging scanner knows.
 #
 # The scanner never matches a property name on its own. A kind (name, email,
-# account-id) is added only when a value that provably came from a known
+# account-id, ugc) is added only when a value that provably came from a known
 # source is read at a documented property, and every line here names the
 # documentation page that says so. A line with no evidence URL does not load.
 #
@@ -173,7 +173,7 @@ rows:
   - { shape: webtrigger-input, name: accountId, kind: account-id, app_defined: true, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/runtime-reference/web-trigger/" }
 
   # Jira events. Only user events carry a name or an email; issue and comment
-  # events carry account IDs.
+  # events carry account IDs and text.
   - { shape: jira-event, name: atlassianId, kind: account-id, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
   - { shape: jira-issue-event, name: issue, child: jira-issue, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
   # The page types `associatedUsers` as an object holding an array, and its
@@ -184,11 +184,13 @@ rows:
   - { shape: jira-issue-event, name: mentionedAccountIds, kind: account-id, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
   - { shape: jira-viewed-event, name: user, child: jira-account, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
   - { shape: jira-issue, name: fields, child: jira-issue-fields, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
+  - { shape: jira-issue-fields, name: summary, kind: ugc, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
   - { shape: jira-issue-fields, name: reporter, child: jira-account, basis: inferred, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
   - { shape: jira-issue-fields, name: assignee, child: jira-account, basis: inferred, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
   - { shape: jira-issue-fields, name: creator, child: jira-account, basis: inferred, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
   - { shape: jira-issue-fields, name: parent, child: jira-issue, basis: inferred, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
   - { shape: jira-comment-event, name: comment, child: jira-comment, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
+  - { shape: jira-comment, name: body, kind: ugc, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
   - { shape: jira-comment, name: author, child: jira-account, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
   - { shape: jira-comment, name: updateAuthor, child: jira-account, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }
   - { shape: jira-worklog-event, name: worklog, child: jira-worklog, basis: doc, evidence: "https://developer.atlassian.com/platform/forge/events-reference/jira/" }

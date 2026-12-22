@@ -60,11 +60,12 @@ fn entry_input_category(func: &ResolvedEntryPoint<'_>) -> InputCategory {
 
 /// The kinds of personal data the options ask the scanner to report.
 fn personal_data_kinds(args: &PersonalDataLoggingArgs) -> impl Iterator<Item = PersonalDataKind> {
-    args.kinds.iter().map(|kind| match kind {
+    let kinds = args.kinds.iter().map(|kind| match kind {
         fsrt_cli::PersonalDataKind::Name => PersonalDataKind::Name,
         fsrt_cli::PersonalDataKind::Email => PersonalDataKind::Email,
         fsrt_cli::PersonalDataKind::AccountId => PersonalDataKind::AccountId,
-    })
+    });
+    kinds.chain(args.user_content.then_some(PersonalDataKind::Ugc))
 }
 
 fn check_perm(perm: &str) -> bool {
