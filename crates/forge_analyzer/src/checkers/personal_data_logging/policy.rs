@@ -185,6 +185,10 @@ const METADATA_RESULTS: &[&str] = &[
     "parseInt",
     "parseFloat",
     "keys",
+    // `array.push` returns the new length and `queue.push` a job id. The
+    // arguments still join the receiver (`adds_arguments_to_receiver`).
+    "push",
+    "unshift",
 ];
 
 /// One-way digests: the result discloses nothing of the input.

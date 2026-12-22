@@ -615,6 +615,65 @@ fn a_call_that_returns_its_content_unchanged_does_not_hide_it() {
 }
 
 #[test]
+fn the_result_of_a_push_is_clean() {
+    // `push` and `unshift` return the new length of an array, or a job id from a
+    // queue, never what they were given.
+    for body in [
+        "const rows = []; console.log(rows.push(context.accountId));",
+        "const rows = []; console.log(rows.unshift(payload.email));",
+        "const rows = []; const length = rows.push(context.accountId); console.log(length);",
+        "const rows = []; console.log(`queued ${rows.push(payload.displayName)}`);",
+    ] {
+        assert_eq!(resolver_kinds(body), NONE, "{body}");
+    }
+    assert_eq!(
+        kinds(&scan_with(
+            "import { Queue } from '@forge/events';
+            import Resolver from '@forge/resolver';
+            const queue = new Queue({ key: 'sync' });
+            const resolver = new Resolver();
+            resolver.define('getUser', async ({ context }) => {
+                const jobId = await queue.push({ accountId: context.accountId });
+                console.log('queued', jobId);
+            });
+            export const run = resolver.getDefinitions();",
+            function_manifest(),
+            &[],
+        )),
+        NONE
+    );
+}
+
+#[test]
+fn the_array_still_takes_what_was_pushed_into_it() {
+    for body in [
+        "const rows = []; rows.push(payload.email); console.log(rows);",
+        "const rows = []; rows.unshift(payload.email); console.log(rows);",
+        "const rows = []; rows.push('a', context.accountId); console.log(rows);",
+        "const rows = []; rows.push(payload.email); console.log(rows.join(','));",
+        // The result is clean even though the array is not.
+        "const rows = []; const length = rows.push(payload.email); console.log(length, rows);",
+    ] {
+        assert_eq!(resolver_kinds(body).len(), 1, "{body}");
+    }
+    assert_eq!(
+        resolver_kinds("const rows = []; rows.push(payload.email); console.log(rows);"),
+        ["email"]
+    );
+    assert_eq!(
+        resolver_kinds("const rows = []; rows.push(context.accountId); console.log(rows);"),
+        ["account-id"]
+    );
+    // Only the logged array is reported, not the push that filled it.
+    assert_eq!(
+        resolver_kinds(
+            "const rows = []; console.log(rows.push(payload.email)); console.log(rows);"
+        ),
+        ["email"]
+    );
+}
+
+#[test]
 fn a_masked_argument_never_hides_a_raw_one_and_the_reverse() {
     assert_eq!(
         resolver_kinds("console.log(payload.email.replace(/./g, '*'), payload.email);"),
