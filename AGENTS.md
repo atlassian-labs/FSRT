@@ -9,7 +9,7 @@ FSRT (Forge Security Requirements Tester) is a Rust 2024 workspace for analyzing
 - `crates/forge_project/`: finding, parsing, and lowering an app's files, and resolving its entrypoints.
 - `crates/forge_ir/`: intermediate representation and symbol tables; `crates/forge_lowering/` builds them from the AST.
 - `crates/forge_engine/`: the interpreter and taint tracker that run checkers.
-- `crates/forge_analyzer/`, `forge_code_execution/`, `forge_secret_logging/`, and `forge_sql_injection/`: the checkers, which build in parallel. Each lists its checkers in `instantiate_interpreters!`.
+- `crates/forge_analyzer/`, `forge_code_execution/`, `forge_personal_data_logging/`, `forge_secret_logging/`, and `forge_sql_injection/`: the checkers, which build in parallel. Each lists its checkers in `instantiate_interpreters!`.
 - `crates/forge_report/`: vulnerabilities and the JSON report.
 - `crates/forge_loader/`, `forge_file_resolver/`, and `forge_permission_resolver/`: manifest loading, file resolution, and permission lookup.
 - `crates/forge_client/`: Atlassian API client for DAST; `crates/forge_utils/`: shared utilities.

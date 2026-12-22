@@ -28,6 +28,7 @@ pub enum Scanner {
     ArbitraryCodeExecution,
     RuntimeVersion,
     SqlInjection,
+    PersonalDataLogging,
 }
 
 impl Scanner {
@@ -35,7 +36,10 @@ impl Scanner {
     pub fn enabled_by_default(self) -> bool {
         !matches!(
             self,
-            Self::SecretLogging | Self::ArbitraryCodeExecution | Self::SqlInjection
+            Self::SecretLogging
+                | Self::ArbitraryCodeExecution
+                | Self::SqlInjection
+                | Self::PersonalDataLogging
         )
     }
 }
@@ -65,6 +69,33 @@ pub struct SecretLoggingArgs {
         default_values = DEFAULT_EXCLUDED_SECRET_SUFFIXES
     )]
     pub excluded_suffixes: Vec<String>,
+}
+
+/// A kind of personal data the personal-data logging scanner reports.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
+pub enum PersonalDataKind {
+    Name,
+    Email,
+    AccountId,
+}
+
+#[derive(clap::Args, Debug)]
+#[command(next_help_heading = "Personal data logging (--scanners personal-data-logging)")]
+pub struct PersonalDataLoggingArgs {
+    /// Comma separated kinds of personal data to report. Narrowing the kinds
+    /// never changes the check name of a finding that is still reported.
+    #[arg(
+        long = "personal-data-logging-kinds",
+        value_name = "KINDS",
+        value_enum,
+        value_delimiter = ',',
+        default_values_t = [
+            PersonalDataKind::Name,
+            PersonalDataKind::Email,
+            PersonalDataKind::AccountId,
+        ]
+    )]
+    pub kinds: Vec<PersonalDataKind>,
 }
 
 #[derive(Parser, Debug)]
@@ -110,8 +141,8 @@ pub struct Args {
     pub cached_permissions_path: Option<PathBuf>,
 
     /// Comma separated list of scanners to enable. Defaults to all of them except
-    /// secret-logging, arbitrary-code-execution and sql-injection, which only
-    /// run when selected.
+    /// secret-logging, arbitrary-code-execution, sql-injection and
+    /// personal-data-logging, which only run when selected.
     #[arg(long, value_delimiter = ',')]
     pub scanners: Vec<Scanner>,
 
@@ -142,6 +173,9 @@ pub struct Args {
 
     #[command(flatten)]
     pub secret_logging: SecretLoggingArgs,
+
+    #[command(flatten)]
+    pub personal_data_logging: PersonalDataLoggingArgs,
 }
 
 impl Args {

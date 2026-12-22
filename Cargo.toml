@@ -41,6 +41,7 @@ forge_client = { path = "crates/forge_client" }
 forge_analyzer = { path = "crates/forge_analyzer" }
 forge_code_execution = { path = "crates/forge_code_execution" }
 forge_engine = { path = "crates/forge_engine" }
+forge_personal_data_logging = { path = "crates/forge_personal_data_logging" }
 forge_secret_logging = { path = "crates/forge_secret_logging" }
 forge_sql_injection = { path = "crates/forge_sql_injection" }
 forge_ir = { path = "crates/forge_ir" }

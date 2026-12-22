@@ -11,19 +11,21 @@ use forge_analyzer::{
         PermissionChecker, PermissionVuln, SecretChecker, SecretType,
     },
     definitions::PackageData,
-    interp::factory::InterpreterFactory,
+    interp::{InputCategory, factory::InterpreterFactory},
     reporter::{Report, Reporter},
 };
 
 use forge_code_execution::ArbitraryCodeExecutionChecker;
+use forge_personal_data_logging::{PersonalDataKind, PersonalDataLoggingChecker};
 use forge_secret_logging::{SecretLoggingChecker, SecretSuffixes};
 use forge_sql_injection::SqlInjectionChecker;
 
 use forge_loader::{find_manifest_path, manifest};
 use forge_project::{
-    ForgeProjectFromDir, ForgeProjectTrait, contains_transpiled_async, load_project,
-    parse_secret_packages, without_transpiled_async_outside_src,
+    ForgeProjectFromDir, ForgeProjectTrait, ResolvedEntryPoint, contains_transpiled_async,
+    load_project, parse_secret_packages, without_transpiled_async_outside_src,
 };
+use fsrt_cli::PersonalDataLoggingArgs;
 pub use fsrt_cli::{Args, Scanner};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -43,6 +45,26 @@ impl fmt::Display for Error {
             Error::UnableToReport => write!(f, "Could not report."),
         }
     }
+}
+
+/// How the platform invokes an entrypoint, which decides what its arguments are.
+fn entry_input_category(func: &ResolvedEntryPoint<'_>) -> InputCategory {
+    if func.webtrigger {
+        InputCategory::WebRequest
+    } else if !func.product_events.is_empty() {
+        InputCategory::ProductEvent
+    } else {
+        InputCategory::Payload
+    }
+}
+
+/// The kinds of personal data the options ask the scanner to report.
+fn personal_data_kinds(args: &PersonalDataLoggingArgs) -> impl Iterator<Item = PersonalDataKind> {
+    args.kinds.iter().map(|kind| match kind {
+        fsrt_cli::PersonalDataKind::Name => PersonalDataKind::Name,
+        fsrt_cli::PersonalDataKind::Email => PersonalDataKind::Email,
+        fsrt_cli::PersonalDataKind::AccountId => PersonalDataKind::AccountId,
+    })
 }
 
 fn check_perm(perm: &str) -> bool {
@@ -178,6 +200,8 @@ pub fn scan_directory(
         opts.scanner_enabled(Scanner::ArbitraryCodeExecution);
     let run_sql_injection_scanner = opts.scanner_enabled(Scanner::SqlInjection)
         && SqlInjectionChecker::has_candidate_sinks(&proj.env);
+    let run_personal_data_logging_scanner = opts.scanner_enabled(Scanner::PersonalDataLogging)
+        && PersonalDataLoggingChecker::has_candidate_sinks(&proj.env);
     let scan_functions =
         opts.scan_functions || std::env::var_os("SCAN_FUNCTIONS").is_some_and(|s| !s.is_empty());
 
@@ -244,6 +268,11 @@ pub fn scan_directory(
     let mut auth_header_checker = AuthHeaderChecker::new();
     let mut arbitrary_code_execution_checker = ArbitraryCodeExecutionChecker::new();
     let mut sql_checker = SqlInjectionChecker::new(proj.sm.clone());
+    let mut personal_data_logging_checker = PersonalDataLoggingChecker::new(
+        proj.sm.clone(),
+        dir.clone(),
+        personal_data_kinds(&opts.personal_data_logging),
+    );
 
     if run_secret_scanner
         && let Some(providers) = &manifest.providers
@@ -306,13 +335,7 @@ pub fn scan_directory(
             // SQL source state is entrypoint-specific. A fresh interpreter prevents
             // one resolver or trigger from tainting an unrelated entrypoint.
             let mut sql_interp = interpreters.create::<SqlInjectionChecker>(false);
-            sql_interp.set_input_category(if func.webtrigger {
-                forge_analyzer::interp::InputCategory::WebRequest
-            } else if !func.product_events.is_empty() {
-                forge_analyzer::interp::InputCategory::ProductEvent
-            } else {
-                forge_analyzer::interp::InputCategory::Payload
-            });
+            sql_interp.set_input_category(entry_input_category(func));
             if let Err(err) = sql_interp.run_checker_with_contract(
                 func.invocation_def,
                 &mut sql_checker,
@@ -321,6 +344,23 @@ pub fn scan_directory(
                 forge_analyzer::interp::InvocationContract::ForgeFunction,
             ) {
                 warn!("error while running SQL injection checker: {err}");
+            }
+        }
+
+        if run_personal_data_logging_scanner {
+            // What an entrypoint reads is specific to it, so each gets a fresh
+            // interpreter. A sink reached from several entrypoints is one finding.
+            let mut interp = interpreters.create::<PersonalDataLoggingChecker>(false);
+            interp.set_input_category(entry_input_category(func));
+            interp.set_product_events(func.product_events.iter().map(|e| e.to_string()).collect());
+            if let Err(err) = interp.run_checker_with_contract(
+                func.invocation_def,
+                &mut personal_data_logging_checker,
+                func.path.clone(),
+                func.func_name.to_owned(),
+                forge_analyzer::interp::InvocationContract::ForgeFunction,
+            ) {
+                warn!("error while running personal data logging checker: {err}");
             }
         }
 
@@ -397,6 +437,7 @@ pub fn scan_directory(
     reporter.add_vulnerabilities(auth_header_checker.into_vulns());
     reporter.add_vulnerabilities(arbitrary_code_execution_checker.into_vulns());
     reporter.add_vulnerabilities(sql_checker.into_vulns());
+    reporter.add_vulnerabilities(personal_data_logging_checker.into_vulns());
 
     if !run_permission_scanner {
         return Ok(reporter.into_report());

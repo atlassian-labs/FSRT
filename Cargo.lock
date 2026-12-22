@@ -759,6 +759,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge_personal_data_logging"
+version = "0.1.0"
+dependencies = [
+ "forge_engine",
+ "serde",
+ "serde_yaml",
+ "smallvec",
+ "swc_core",
+]
+
+[[package]]
 name = "forge_project"
 version = "0.1.0"
 dependencies = [
@@ -869,6 +880,7 @@ dependencies = [
  "forge_code_execution",
  "forge_loader",
  "forge_permission_resolver",
+ "forge_personal_data_logging",
  "forge_project",
  "forge_secret_logging",
  "forge_sql_injection",

@@ -21,7 +21,8 @@ fn captured_help_advertises_parseable_scanner_choices() {
             "secret-logging",
             "arbitrary-code-execution",
             "runtime-version",
-            "sql-injection"
+            "sql-injection",
+            "personal-data-logging"
         ]
     );
     let parsed = Command::new(binary)
