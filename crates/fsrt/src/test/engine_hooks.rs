@@ -27,6 +27,8 @@ struct Seen {
     intrinsics: Vec<(&'static str, Option<StaticRoute>)>,
     /// The events each entry argument was seeded with, by argument position.
     events: Vec<(usize, Vec<String>)>,
+    /// The taint each console argument read, in order.
+    logged: Vec<Taint>,
 }
 
 type Recorder = Rc<RefCell<Seen>>;
@@ -343,4 +345,112 @@ fn entry_arguments_carry_the_manifest_events() {
     // An entry that is not a product-event entry has none.
     let seen = run_hooked(source, &[]);
     assert_eq!(seen.events, [(0, vec![]), (1, vec![])]);
+}
+
+/// A policy that tracks fields and seeds the first entry argument with a tainted
+/// field `a` and the second with a tainted field `b`. With `SELECT`, `||` and
+/// `??` keep their operands' fields; without it the policy overrides nothing.
+#[derive(Clone, Default)]
+struct Fielded<const SELECT: bool>(Recorder);
+
+impl<const SELECT: bool> TaintPolicy for Fielded<SELECT> {
+    type Facts = Taint;
+
+    fn intrinsic_value(&self, _intrinsic: &Intrinsic) -> FlowValue<Taint> {
+        FlowValue::default()
+    }
+
+    fn tracks_fields(&self) -> bool {
+        true
+    }
+
+    fn selects_operand(&self, op: forge_analyzer::ir::BinOp) -> bool {
+        use forge_analyzer::ir::BinOp;
+        SELECT && matches!(op, BinOp::Or | BinOp::NullishCoalesce)
+    }
+
+    fn is_violation(&self, inst: &Inst, values: &TaintReader<'_, Self>) -> bool {
+        if let Inst::Assign(_, Rvalue::Intrinsic(Intrinsic::ConsoleLog(_), args))
+        | Inst::Expr(Rvalue::Intrinsic(Intrinsic::ConsoleLog(_), args)) = inst
+        {
+            for arg in args {
+                let read = values.operand(arg);
+                self.0.borrow_mut().logged.push(read.facts);
+            }
+        }
+        false
+    }
+
+    fn property_value(&self, base: FlowValue<Taint>, _name: Option<&str>) -> FlowValue<Taint> {
+        base
+    }
+
+    fn entry_argument(&self, input: &EntryInput<'_>) -> Option<TrackedValue<Taint>> {
+        let field = match input.position {
+            0 => "a",
+            1 => "b",
+            _ => return None,
+        };
+        Some(TrackedValue::default().with_field(&[field], FlowValue::from_taint(Taint::Yes)))
+    }
+}
+
+fn logged<const SELECT: bool>(body: &str) -> Vec<Taint> {
+    let recorder = Recorder::default();
+    let source = format!("export function run(event, context) {{ {body} }}");
+    run(Fielded::<SELECT>(recorder.clone()), &source, &[]);
+    recorder.take().logged
+}
+
+const NO: Taint = Taint::No;
+const YES: Taint = Taint::Yes;
+
+#[test]
+fn a_policy_that_does_not_select_operands_blurs_the_fields_of_or_as_before() {
+    for operator in ["||", "??"] {
+        let body =
+            format!("const {{ a, c }} = event {operator} {{}}; console.log(a); console.log(c);");
+        // The default is false: every field of the result carries what any
+        // field of an operand did.
+        assert_eq!(logged::<false>(&body), [YES, YES], "{body}");
+    }
+}
+
+#[test]
+fn a_policy_that_selects_operands_keeps_the_fields_of_or_and_nullish() {
+    for operator in ["||", "??"] {
+        let body =
+            format!("const {{ a, c }} = event {operator} {{}}; console.log(a); console.log(c);");
+        assert_eq!(logged::<true>(&body), [YES, NO], "{body}");
+        // The right operand's fields count too.
+        let body =
+            format!("const {{ a, c }} = {{}} {operator} event; console.log(a); console.log(c);");
+        assert_eq!(logged::<true>(&body), [YES, NO], "{body}");
+    }
+}
+
+#[test]
+fn both_operands_contribute_when_each_is_a_different_tainted_object() {
+    for operator in ["||", "??"] {
+        let body = format!(
+            "const {{ a, b, c }} = event {operator} context; console.log(a); console.log(b); console.log(c);"
+        );
+        assert_eq!(logged::<true>(&body), [YES, YES, NO], "{body}");
+    }
+}
+
+#[test]
+fn selecting_operands_changes_nothing_for_a_whole_value_read() {
+    // Logging the result itself reads every field, as before.
+    for body in [
+        "console.log(event || {});",
+        "console.log(event ?? context);",
+        "console.log({} || context);",
+    ] {
+        assert_eq!(logged::<true>(body), logged::<false>(body), "{body}");
+        assert_eq!(logged::<true>(body), [YES], "{body}");
+    }
+    // `&&` and other operators are not operand selections.
+    let body = "const { a, c } = event && context; console.log(a); console.log(c);";
+    assert_eq!(logged::<true>(body), logged::<false>(body));
 }

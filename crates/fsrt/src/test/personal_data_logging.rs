@@ -674,6 +674,92 @@ fn the_array_still_takes_what_was_pushed_into_it() {
 }
 
 #[test]
+fn a_fallback_object_keeps_each_field_apart() {
+    // `intent || {}` is `intent`, fields and all: the account ID does not
+    // spread to the other field.
+    for operator in ["||", "??"] {
+        let intent = "const intent = { accountId: context.accountId, summary: 'a note' };";
+        let destructure =
+            format!("{intent} const {{ accountId, summary }} = intent {operator} {{}};");
+        assert_eq!(
+            resolver_kinds(&format!("{destructure} console.log(summary);")),
+            NONE,
+            "{operator}"
+        );
+        assert_eq!(
+            resolver_kinds(&format!("{destructure} console.log(accountId);")),
+            ["account-id"],
+            "{operator}"
+        );
+        // The fallback on the left, and a property read of the result.
+        assert_eq!(
+            resolver_kinds(&format!(
+                "{intent} const picked = {{}} {operator} intent; console.log(picked.summary);"
+            )),
+            NONE,
+            "{operator}"
+        );
+        assert_eq!(
+            resolver_kinds(&format!(
+                "{intent} const picked = {{}} {operator} intent; console.log(picked.accountId);"
+            )),
+            ["account-id"],
+            "{operator}"
+        );
+    }
+}
+
+#[test]
+fn a_fallback_still_reports_a_raw_value_on_either_side() {
+    for body in [
+        "console.log(payload.email || 'none');",
+        "console.log('none' || payload.email);",
+        "console.log(payload.email ?? 'none');",
+        "console.log(undefined ?? payload.email);",
+        "const shown = payload.email || context.accountId; console.log(shown);",
+        // A whole object is read for everything it holds.
+        "const intent = { email: payload.email, id: 1 }; console.log(intent || {});",
+        "const intent = { email: payload.email, id: 1 }; console.log({} ?? intent);",
+    ] {
+        assert!(!resolver_kinds(body).is_empty(), "{body}");
+    }
+    assert_eq!(
+        resolver_kinds("console.log(payload.email || context.accountId);"),
+        ["account-id", "email"]
+    );
+    assert_eq!(
+        resolver_kinds("console.log(payload.email ?? context.accountId);"),
+        ["account-id", "email"]
+    );
+}
+
+#[test]
+fn both_sides_of_a_fallback_contribute_their_own_fields() {
+    for operator in ["||", "??"] {
+        let source = format!(
+            "const first = {{ accountId: context.accountId }};
+            const second = {{ email: payload.email }};
+            const {{ accountId, email, other }} = first {operator} second;"
+        );
+        assert_eq!(
+            resolver_kinds(&format!("{source} console.log(accountId);")),
+            ["account-id"],
+            "{operator}"
+        );
+        assert_eq!(
+            resolver_kinds(&format!("{source} console.log(email);")),
+            ["email"],
+            "{operator}"
+        );
+        assert_eq!(
+            resolver_kinds(&format!("{source} console.log(other);")),
+            NONE,
+            "{operator}"
+        );
+    }
+}
+
+#[test]
 fn a_masked_argument_never_hides_a_raw_one_and_the_reverse() {
     assert_eq!(
         resolver_kinds("console.log(payload.email.replace(/./g, '*'), payload.email);"),

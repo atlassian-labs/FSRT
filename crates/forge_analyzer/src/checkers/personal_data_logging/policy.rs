@@ -328,6 +328,10 @@ impl TaintPolicy for PersonalDataPolicy {
         value(facts)
     }
 
+    fn selects_operand(&self, op: BinOp) -> bool {
+        matches!(op, BinOp::Or | BinOp::NullishCoalesce)
+    }
+
     fn binary_value(&self, op: BinOp, left: Value, right: Value) -> Value {
         match op {
             // A falsy left operand is an absence, not its content.

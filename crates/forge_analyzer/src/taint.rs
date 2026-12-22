@@ -135,6 +135,13 @@ pub trait TaintPolicy: Sized {
         }
     }
 
+    /// Whether `left op right` evaluates to one of its operands unchanged, so
+    /// the result keeps that operand's property structure (`input || {}` is
+    /// still `input`, fields and all). The default aggregates both operands.
+    fn selects_operand(&self, _op: BinOp) -> bool {
+        false
+    }
+
     fn binary_value(
         &self,
         op: BinOp,
@@ -1341,6 +1348,11 @@ impl<P: TaintPolicy> TaintDataflow<P> {
         match rvalue {
             Rvalue::Read(op) => self.value(frame, op),
             Rvalue::Unary(op, operand) => self.policy.unary_value(*op, read(operand)).into(),
+            Rvalue::Bin(op, left, right) if self.policy.selects_operand(*op) => {
+                let mut value = self.value(frame, left);
+                self.join_tracked(&mut value, &self.value(frame, right));
+                value
+            }
             Rvalue::Bin(op, left, right) => self
                 .policy
                 .binary_value(*op, read(left), read(right))

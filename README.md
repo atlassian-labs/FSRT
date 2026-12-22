@@ -213,7 +213,10 @@ policy's entry-argument, block-entry, unary, receiver-write and located-sink
 hooks, as does the personal-data logging scanner
 (`crates/forge_analyzer/src/checkers/personal_data_logging.rs`), which also uses
 `property_value_path` to follow typed shapes such as
-`issue.fields.reporter.displayName`; the defaults propagate
+`issue.fields.reporter.displayName`, and `selects_operand` so that `x || y` and
+`x ?? y` keep their operands' property structure instead of blurring every field
+(the hook is off by default; the personal-data logging scanner is its only
+user, so every other scanner takes the old path unchanged); the defaults propagate
 taint conservatively. The predicate sees values before each instruction; only
 matching sink locations are retained for the diagnostic walk after analysis
 converges. Variable vectors are retained at block boundaries, rather than copied
