@@ -741,8 +741,8 @@ pub fn main() -> Result<()> {
     let dirs = std::mem::take(&mut args.dirs);
 
     let secretdata_file = include_str!("../../../secretdata.yaml");
-    let secret_packages: Vec<PackageData> =
-        serde_yaml::from_str(secretdata_file).expect("Failed to deserialize packages");
+    let secret_packages =
+        PackageData::parse_list(secretdata_file).expect("Failed to deserialize packages");
 
     for dir in dirs {
         if let Some(path) = &args.out {

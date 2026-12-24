@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::Error;
+use crate::{Error, ManifestError};
 use forge_utils::FxHashMap;
 use itertools::Itertools;
 use serde::{Deserialize, Deserializer};
@@ -847,6 +847,12 @@ pub struct ForgeManifest<'a> {
 }
 
 impl<'a> ForgeManifest<'a> {
+    /// Parses the text of a `manifest.yml`. Callers use this instead of `serde_yaml` directly so
+    /// that the deserializer is compiled here only.
+    pub fn from_yaml(text: &'a str) -> Result<Self, ManifestError> {
+        serde_yaml::from_str(text)
+    }
+
     pub fn create_manifest_with_func_mod(function_mod: FunctionMod<'a>) -> Self {
         let mut forge_manifest_test = ForgeManifest::default();
         forge_manifest_test.modules.functions.push(function_mod);

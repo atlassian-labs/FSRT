@@ -889,6 +889,13 @@ pub struct PackageData {
     pub secret_position: u8,
 }
 
+impl PackageData {
+    /// Parses the YAML list in `secretdata.yaml`.
+    pub fn parse_list(yaml: &str) -> Result<Vec<Self>, serde_yaml::Error> {
+        serde_yaml::from_str(yaml)
+    }
+}
+
 struct Lowerer<'cx> {
     res: &'cx mut Environment,
     curr_mod: ModId,

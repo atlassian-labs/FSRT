@@ -3,9 +3,9 @@ use crate::{ResolvedEntryPoint, collect_sourcefiles};
 use forge_analyzer::ctx::AppCtx;
 use forge_analyzer::definitions::{Environment, PackageData, run_resolver};
 use forge_analyzer::reporter::CoverageNote;
+use forge_loader::ManifestError;
 use forge_loader::manifest::{BindingKind, Entrypoint, ForgeManifest, Resolved};
 use forge_permission_resolver::permissions_resolver::PermMap;
-use serde_yaml::Error as YamlError;
 use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -143,10 +143,7 @@ pub(crate) trait ForgeProjectTrait<'a> {
         None
     }
 
-    #[allow(dead_code)]
-    fn get_secret_packages(&self) -> Vec<PackageData>;
-
-    fn get_manifest(&self) -> Result<ForgeManifest<'_>, YamlError>;
+    fn get_manifest(&self) -> Result<ForgeManifest<'_>, ManifestError>;
 }
 pub(crate) struct ForgeProject<'a> {
     #[allow(dead_code)]
@@ -266,18 +263,8 @@ impl ForgeProjectTrait<'_> for ForgeProjectFromDir {
         declared_packages(&self.dir)
     }
 
-    fn get_secret_packages(&self) -> Vec<PackageData> {
-        if let Ok(f) = std::fs::File::open("secretdata.yaml") {
-            let scrape_config: Vec<PackageData> =
-                serde_yaml::from_reader(f).expect("Failed to deserialize package");
-            scrape_config
-        } else {
-            vec![]
-        }
-    }
-
-    fn get_manifest(&self) -> Result<ForgeManifest<'_>, YamlError> {
-        serde_yaml::from_str(&self.manifest_file_content)
+    fn get_manifest(&self) -> Result<ForgeManifest<'_>, ManifestError> {
+        ForgeManifest::from_yaml(&self.manifest_file_content)
     }
 }
 

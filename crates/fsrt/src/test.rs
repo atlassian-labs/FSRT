@@ -233,13 +233,9 @@ impl<'a> ForgeProjectTrait<'a> for MockForgeProject<'a> {
     }
 
     #[allow(dead_code)]
-    fn get_secret_packages(&self) -> Vec<PackageData> {
-        vec![]
-    }
-
-    fn get_manifest(&self) -> Result<ForgeManifest<'_>, serde_yaml::Error> {
+    fn get_manifest(&self) -> Result<ForgeManifest<'_>, forge_loader::ManifestError> {
         if let Some(manifest_file_content) = &self.manifest_file_content {
-            serde_yaml::from_str(manifest_file_content)
+            ForgeManifest::from_yaml(manifest_file_content)
         } else {
             Ok(self.test_manifest.clone())
         }
@@ -250,9 +246,9 @@ pub(crate) fn scan_directory_test_with_args(
     forge_test_proj: MockForgeProject<'_>,
     mut args: Args,
 ) -> forge_analyzer::reporter::Report {
-    let secret_packages: Vec<PackageData> = std::fs::File::open("../../secretdata.yaml")
-        .map(|f| serde_yaml::from_reader(f).expect("Failed to deserialize packages"))
-        .unwrap_or_else(|_| vec![]);
+    let secret_packages = std::fs::read_to_string("../../secretdata.yaml")
+        .map(|text| PackageData::parse_list(&text).expect("Failed to deserialize packages"))
+        .unwrap_or_default();
 
     match scan_directory(PathBuf::new(), &mut args, forge_test_proj, &secret_packages) {
         Ok(report) => report,

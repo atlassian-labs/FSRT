@@ -46,7 +46,7 @@ fn resolve_app_id(
     let app_dir = app_dir.unwrap_or_else(|| Path::new("."));
     let manifest_path = find_manifest_path(app_dir)?;
     let manifest_text = fs::read_to_string(manifest_path)?;
-    let manifest: forge_loader::manifest::ForgeManifest<'_> = serde_yaml::from_str(&manifest_text)?;
+    let manifest = forge_loader::manifest::ForgeManifest::from_yaml(&manifest_text)?;
     Ok(manifest.app.id.to_string())
 }
 
