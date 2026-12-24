@@ -54,9 +54,22 @@ missing_abi = "warn"
 [workspace.lints.clippy]
 too_many_arguments = "allow"
 
-# enable full optimization for dependencies
+# Skip debug info, which takes a tenth of a fresh build. Panics still report their file and line;
+# use `--profile debugging` for backtraces with line numbers or to step through code.
+[profile.dev]
+debug = 0
+
+[profile.debugging]
+inherits = "dev"
+debug = true
+
+# Optimize dependencies, including proc macros, which run on every build. Level 1 scans about as
+# fast as level 3 and builds faster.
 [profile.dev.package."*"]
-opt-level = 3
+opt-level = 1
+
+[profile.debugging.package."*"]
+opt-level = 1
 
 [profile.dist]
 inherits = "release"
