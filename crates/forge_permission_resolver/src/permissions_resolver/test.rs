@@ -1,24 +1,6 @@
 use super::*;
 
 #[test]
-fn test_simple_url_with_end_var() {
-    let result = find_regex_for_endpoint("/rest/api/3/version/{id}/mergeto/{moveIssuesTo}");
-    assert_eq!(result, "/rest/api/3/version/.*/mergeto/.*-");
-}
-
-#[test]
-fn test_simple_url_with_middle_var() {
-    let result = find_regex_for_endpoint("/rest/api/3/issue/{issueIdOrKey}/comment");
-    assert_eq!(result, "/rest/api/3/issue/.*/comment-");
-}
-
-#[test]
-fn test_simple_url_with_no_var() {
-    let result = find_regex_for_endpoint("/rest/api/3/fieldconfigurationscheme/project");
-    assert_eq!(result, "/rest/api/3/fieldconfigurationscheme/project-");
-}
-
-#[test]
 fn test_resolving_permssion_basic() {
     let (permission_map, regex_map) = get_permission_resolver_jira(&CacheConfig::default());
     let url = "/rest/api/3/issue/27/attachments";

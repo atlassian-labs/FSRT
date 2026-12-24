@@ -2051,9 +2051,7 @@ impl<'cx> Dataflow<'cx> for PermissionDataflow {
                 IntrinsicName::RequestCompass(_)
                 | IntrinsicName::RequestGraph
                 | IntrinsicName::InvokeRemote(_)
-                | IntrinsicName::Other => {
-                    (&PermissionHashMap::new(), &HashMap::<String, Regex>::new())
-                }
+                | IntrinsicName::Other => (&PermissionHashMap::new(), &HashMap::new()),
             };
 
             if intrinsic_argument.first_arg.is_none() {

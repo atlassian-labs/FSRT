@@ -692,7 +692,6 @@ dependencies = [
  "forge_report",
  "forge_utils",
  "itertools",
- "regex",
  "smallvec",
  "swc_core",
  "tracing",
@@ -751,7 +750,6 @@ version = "0.1.0"
 dependencies = [
  "filetime",
  "forge_utils",
- "regex",
  "serde",
  "serde_json",
  "serde_yaml",

@@ -10,11 +10,11 @@ use std::{
     path::PathBuf,
 };
 
+use forge_permission_resolver::endpoint_pattern::EndpointPattern;
 use forge_permission_resolver::permissions_resolver::PermissionHashMap;
 use forge_permission_resolver::permissions_resolver_compass::CompassPermissionResolver;
 use forge_utils::{FxHashMap, FxHashSet, SortedMap, SortedSet};
 use itertools::Itertools;
-use regex::Regex;
 use smallvec::SmallVec;
 use swc_core::ecma::atoms::Atom;
 use tracing::{debug, info_span, trace, warn};
@@ -519,12 +519,12 @@ pub struct Interp<'cx, C: Runner<'cx>> {
     pub confluence_permission_resolver: &'cx PermissionHashMap,
     pub bitbucket_permission_resolver: &'cx PermissionHashMap,
     pub compass_permission_resolver: &'cx CompassPermissionResolver,
-    pub jira_any_regex_map: &'cx HashMap<String, Regex>,
-    pub jira_software_regex_map: &'cx HashMap<String, Regex>,
-    pub jira_service_management_regex_map: &'cx HashMap<String, Regex>,
-    pub jira_regex_map: &'cx HashMap<String, Regex>,
-    pub confluence_regex_map: &'cx HashMap<String, Regex>,
-    pub bitbucket_regex_map: &'cx HashMap<String, Regex>,
+    pub jira_any_regex_map: &'cx HashMap<String, EndpointPattern>,
+    pub jira_software_regex_map: &'cx HashMap<String, EndpointPattern>,
+    pub jira_service_management_regex_map: &'cx HashMap<String, EndpointPattern>,
+    pub jira_regex_map: &'cx HashMap<String, EndpointPattern>,
+    pub confluence_regex_map: &'cx HashMap<String, EndpointPattern>,
+    pub bitbucket_regex_map: &'cx HashMap<String, EndpointPattern>,
     _checker: PhantomData<C>,
 }
 
@@ -696,17 +696,17 @@ impl<'cx, C: Runner<'cx>> Interp<'cx, C> {
         call_uncalled: bool,
         permissions: Vec<String>,
         jira_any_permission_resolver: &'cx PermissionHashMap,
-        jira_any_regex_map: &'cx HashMap<String, Regex>,
+        jira_any_regex_map: &'cx HashMap<String, EndpointPattern>,
         jira_software_permission_resolver: &'cx PermissionHashMap,
-        jira_software_regex_map: &'cx HashMap<String, Regex>,
+        jira_software_regex_map: &'cx HashMap<String, EndpointPattern>,
         jira_service_management_permission_resolver: &'cx PermissionHashMap,
-        jira_service_management_regex_map: &'cx HashMap<String, Regex>,
+        jira_service_management_regex_map: &'cx HashMap<String, EndpointPattern>,
         jira_permission_resolver: &'cx PermissionHashMap,
-        jira_regex_map: &'cx HashMap<String, Regex>,
+        jira_regex_map: &'cx HashMap<String, EndpointPattern>,
         confluence_permission_resolver: &'cx PermissionHashMap,
-        confluence_regex_map: &'cx HashMap<String, Regex>,
+        confluence_regex_map: &'cx HashMap<String, EndpointPattern>,
         bitbucket_permission_resolver: &'cx PermissionHashMap,
-        bitbucket_regex_map: &'cx HashMap<String, Regex>,
+        bitbucket_regex_map: &'cx HashMap<String, EndpointPattern>,
         compass_permission_resolver: &'cx CompassPermissionResolver,
     ) -> Self {
         let call_graph = CallGraph::new(env);

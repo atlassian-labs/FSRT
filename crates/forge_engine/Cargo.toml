@@ -14,7 +14,6 @@ forge_permission_resolver.workspace = true
 forge_report.workspace = true
 forge_utils.workspace = true
 itertools.workspace = true
-regex.workspace = true
 smallvec.workspace = true
 swc_core.workspace = true
 tracing.workspace = true

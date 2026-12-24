@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use forge_permission_resolver::{
+    endpoint_pattern::EndpointPattern,
     permissions_cache::CacheConfig,
     permissions_resolver::{
         PermissionHashMap, get_permission_resolver_bitbucket, get_permission_resolver_compass,
@@ -10,12 +11,11 @@ use forge_permission_resolver::{
     },
     permissions_resolver_compass::CompassPermissionResolver,
 };
-use regex::Regex;
 
 use super::{Interp, Runner};
 use crate::definitions::Environment;
 
-type RestPermissions = (PermissionHashMap, HashMap<String, Regex>);
+type RestPermissions = (PermissionHashMap, HashMap<String, EndpointPattern>);
 
 #[derive(Default)]
 struct PermissionResolvers {

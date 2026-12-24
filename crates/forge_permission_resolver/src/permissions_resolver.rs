@@ -1,11 +1,11 @@
 use crate::{
+    endpoint_pattern::EndpointPattern,
     permissions_cache::{CacheConfig, PermissionsCache, Service},
     permissions_resolver_compass::CompassPermissionResolver,
 };
 
 pub use forge_utils::RequestType;
 use forge_utils::ScopeUsage;
-use regex::Regex;
 use serde::Deserialize;
 use std::{
     cmp::Reverse,
@@ -77,7 +77,7 @@ struct EndpointPerms {
 #[derive(Debug, Clone, Default)]
 pub struct PermMap {
     // path id -> matcher, perms
-    paths: Vec<(Regex, EndpointPerms)>,
+    paths: Vec<(EndpointPattern, EndpointPerms)>,
     // scope -> possible matching urls
     possible_urls: HashMap<String, Vec<u32>>,
     declared_scopes: Vec<String>,
@@ -186,11 +186,11 @@ impl PermMap {
             if endpoint_perms.is_empty() {
                 continue;
             }
-            let regex = Regex::new(&find_regex_for_endpoint(&path)).unwrap();
-            this.paths.push((regex, endpoint_perms));
+            this.paths
+                .push((EndpointPattern::new(&path), endpoint_perms));
         }
         this.paths
-            .sort_unstable_by_key(|(regex, _)| Reverse(regex.as_str().len()));
+            .sort_unstable_by_key(|(pattern, _)| Reverse(pattern.specificity()));
         for (idx, endpoint_perms) in this.paths.iter().map(|(_, perms)| perms).enumerate() {
             for scope in endpoint_perms.perms() {
                 this.possible_urls.get_mut(scope).unwrap().push(idx as u32);
@@ -210,8 +210,8 @@ impl PermMap {
         url.push('-');
         self.paths
             .iter()
-            .flat_map(move |(regex, endpoint_perms)| {
-                if !regex.is_match(&url) {
+            .flat_map(move |(pattern, endpoint_perms)| {
+                if !pattern.is_match(&url) {
                     return [].iter();
                 }
                 match request_type {
@@ -237,18 +237,20 @@ impl PermMap {
             url.truncate(x);
         }
         url.push('-');
-        self.paths.iter().flat_map(move |(regex, endpoint_perms)| {
-            if !regex.is_match(&url) {
-                return EMPTY.perms();
-            }
-            endpoint_perms.perms()
-        })
+        self.paths
+            .iter()
+            .flat_map(move |(pattern, endpoint_perms)| {
+                if !pattern.is_match(&url) {
+                    return EMPTY.perms();
+                }
+                endpoint_perms.perms()
+            })
     }
 
     pub fn possible_urls_for_scope(
         &self,
         scope: &str,
-    ) -> impl Iterator<Item = &Regex> + use<'_> + '_ {
+    ) -> impl Iterator<Item = &EndpointPattern> + use<'_> + '_ {
         self.possible_urls
             .get(scope)
             .into_iter()
@@ -285,21 +287,16 @@ impl ScopeUsage for PermMap {
 
 pub fn check_url_for_permissions(
     permission_map: &PermissionHashMap,
-    endpoint_regex: &HashMap<String, Regex>,
+    endpoint_patterns: &HashMap<String, EndpointPattern>,
     request: RequestType,
     url: &str,
 ) -> Vec<String> {
-    // sort by the length of regex
-    let mut length_of_regex = endpoint_regex
-        .iter()
-        .map(|(string, regex)| (regex.as_str().len(), string))
-        .collect::<Vec<_>>();
-    length_of_regex.sort_by_key(|k| Reverse(k.0));
+    let mut most_specific_first = endpoint_patterns.iter().collect::<Vec<_>>();
+    most_specific_first.sort_by_key(|(_, pattern)| Reverse(pattern.specificity()));
     let url_prefix = format!("{url}-");
 
-    for (_, endpoint) in length_of_regex {
-        let regex = endpoint_regex.get(endpoint).unwrap();
-        if regex.is_match(&url_prefix) {
+    for (endpoint, pattern) in most_specific_first {
+        if pattern.is_match(&url_prefix) {
             return permission_map
                 .get(&(endpoint.to_owned(), request))
                 .cloned()
@@ -311,36 +308,36 @@ pub fn check_url_for_permissions(
 
 pub fn get_permission_resolver_jira_any(
     config: &CacheConfig,
-) -> (PermissionHashMap, HashMap<String, Regex>) {
+) -> (PermissionHashMap, HashMap<String, EndpointPattern>) {
     // Combine all Jira variations to achieve a generic "any" Jira
-    let (jira_map, jira_regex) = get_permission_resolver_jira(config);
-    let (jsm_map, jsm_regex) = get_permission_resolver_jira_service_management(config);
-    let (js_map, js_regex) = get_permission_resolver_jira_software(config);
+    let (jira_map, jira_patterns) = get_permission_resolver_jira(config);
+    let (jsm_map, jsm_patterns) = get_permission_resolver_jira_service_management(config);
+    let (js_map, js_patterns) = get_permission_resolver_jira_software(config);
 
     let mut combined_permission_map = PermissionHashMap::default();
-    let mut combined_regex_map = HashMap::default();
+    let mut combined_patterns = HashMap::default();
 
     combined_permission_map.extend(jira_map);
     combined_permission_map.extend(jsm_map);
     combined_permission_map.extend(js_map);
 
-    combined_regex_map.extend(jira_regex);
-    combined_regex_map.extend(jsm_regex);
-    combined_regex_map.extend(js_regex);
+    combined_patterns.extend(jira_patterns);
+    combined_patterns.extend(jsm_patterns);
+    combined_patterns.extend(js_patterns);
 
-    (combined_permission_map, combined_regex_map)
+    (combined_permission_map, combined_patterns)
 }
 
 pub fn get_permission_resolver_jira_software(
     config: &CacheConfig,
-) -> (PermissionHashMap, HashMap<String, Regex>) {
+) -> (PermissionHashMap, HashMap<String, EndpointPattern>) {
     let jira_software_url = "https://developer.atlassian.com/cloud/jira/software/swagger.v3.json";
     get_permission_resolver(jira_software_url, "jira_software", config)
 }
 
 pub fn get_permission_resolver_jira_service_management(
     config: &CacheConfig,
-) -> (PermissionHashMap, HashMap<String, Regex>) {
+) -> (PermissionHashMap, HashMap<String, EndpointPattern>) {
     let jira_service_management_url =
         "https://developer.atlassian.com/cloud/jira/service-desk/swagger.v3.json";
     get_permission_resolver(
@@ -352,21 +349,21 @@ pub fn get_permission_resolver_jira_service_management(
 
 pub fn get_permission_resolver_jira(
     config: &CacheConfig,
-) -> (PermissionHashMap, HashMap<String, Regex>) {
+) -> (PermissionHashMap, HashMap<String, EndpointPattern>) {
     let jira_url = "https://developer.atlassian.com/cloud/jira/platform/swagger-v3.v3.json";
     get_permission_resolver(jira_url, "jira", config)
 }
 
 pub fn get_permission_resolver_confluence(
     config: &CacheConfig,
-) -> (PermissionHashMap, HashMap<String, Regex>) {
+) -> (PermissionHashMap, HashMap<String, EndpointPattern>) {
     let confluence_url = "https://developer.atlassian.com/cloud/confluence/swagger.v3.json";
     get_permission_resolver(confluence_url, "confluence", config)
 }
 
 pub fn get_permission_resolver_bitbucket(
     config: &CacheConfig,
-) -> (PermissionHashMap, HashMap<String, Regex>) {
+) -> (PermissionHashMap, HashMap<String, EndpointPattern>) {
     let bitbucket_url = "https://api.bitbucket.org/swagger.json";
     get_permission_resolver(bitbucket_url, "bitbucket", config)
 }
@@ -379,19 +376,19 @@ pub fn get_permission_resolver(
     url: &str,
     cache_key: &str,
     config: &CacheConfig,
-) -> (PermissionHashMap, HashMap<String, Regex>) {
+) -> (PermissionHashMap, HashMap<String, EndpointPattern>) {
     let mut endpoint_map: PermissionHashMap = HashMap::default();
-    let mut endpoint_regex: HashMap<String, Regex> = HashMap::default();
+    let mut endpoint_patterns: HashMap<String, EndpointPattern> = HashMap::default();
 
     get_permissions_for(
         url,
         cache_key,
         config,
         &mut endpoint_map,
-        &mut endpoint_regex,
+        &mut endpoint_patterns,
     );
 
-    (endpoint_map, endpoint_regex)
+    (endpoint_map, endpoint_patterns)
 }
 
 pub fn get_permissions_for(
@@ -399,7 +396,7 @@ pub fn get_permissions_for(
     cache_key: &str,
     config: &CacheConfig,
     endpoint_map_classic: &mut PermissionHashMap,
-    endpoint_regex: &mut HashMap<String, Regex>,
+    endpoint_patterns: &mut HashMap<String, EndpointPattern>,
 ) {
     let cache = PermissionsCache::new(config.clone());
 
@@ -408,7 +405,7 @@ pub fn get_permissions_for(
     {
         debug!("Cache hit for {}", cache_key);
         let data: SwaggerResponse = serde_json::from_str(&raw_response).unwrap();
-        parse_swagger_response(data, endpoint_map_classic, endpoint_regex);
+        parse_swagger_response(data, endpoint_map_classic, endpoint_patterns);
         return;
     }
 
@@ -418,7 +415,7 @@ pub fn get_permissions_for(
         .and_then(|response| {
             let raw_response = response.into_body().read_to_string().unwrap();
             let data: SwaggerResponse = serde_json::from_str(&raw_response).unwrap();
-            parse_swagger_response(data, endpoint_map_classic, endpoint_regex);
+            parse_swagger_response(data, endpoint_map_classic, endpoint_patterns);
             cache
                 .set(cache_key, &raw_response)
                 .map_err(|e| panic!("Failed to write to cache: {e}"))
@@ -429,41 +426,17 @@ pub fn get_permissions_for(
 fn parse_swagger_response(
     response: SwaggerResponse,
     endpoint_map_classic: &mut PermissionHashMap,
-    endpoint_regex: &mut HashMap<String, Regex>,
+    endpoint_patterns: &mut HashMap<String, EndpointPattern>,
 ) {
     for (key, endpoint_data) in response.paths {
         let endpoint_data = get_request_type(&endpoint_data, &key);
         endpoint_data
             .into_iter()
             .for_each(|(key, request, permissions)| {
-                let regex = Regex::new(&find_regex_for_endpoint(&key)).unwrap();
-
-                endpoint_regex.insert(key.clone(), regex);
+                endpoint_patterns.insert(key.clone(), EndpointPattern::new(&key));
                 endpoint_map_classic.insert((key, request), permissions);
             });
     }
-}
-
-pub fn find_regex_for_endpoint(key: &str) -> String {
-    let mut regex_str = String::new();
-    let mut prev_index = 0;
-    for (i, char) in key.char_indices() {
-        if char == '{' {
-            regex_str += &key[prev_index..i];
-        } else if char == '}' {
-            regex_str += ".*";
-            prev_index = i + 1;
-        } else if i == key.len() {
-            regex_str += &key[prev_index..i]
-        }
-    }
-
-    if prev_index < key.len() {
-        regex_str += &key[prev_index..key.len()];
-    }
-
-    regex_str.push('-');
-    regex_str
 }
 
 fn get_request_type(
