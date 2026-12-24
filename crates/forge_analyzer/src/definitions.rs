@@ -14,9 +14,6 @@ use forge_file_resolver::{FileResolver, ForgeResolver};
 use forge_permission_resolver::permissions_resolver::{PermMap, RequestType};
 use forge_utils::{FxHashMap, create_newtype};
 use std::collections::{HashMap, HashSet};
-use swc_core::ecma::parser::token::Keyword::If;
-use swc_core::ecma::utils::var;
-use swc_core::ecma::visit::AstParentNodeRef::Null;
 
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
@@ -47,7 +44,7 @@ use swc_core::{
             VarDeclarator, WhileStmt, WithStmt, YieldExpr,
         },
         atoms::Atom,
-        utils::{function, ident::IdentLike},
+        utils::ident::IdentLike,
         visit::{Visit, VisitWith, noop_visit_type},
     },
 };

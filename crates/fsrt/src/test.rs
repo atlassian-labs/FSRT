@@ -7,7 +7,6 @@ use std::fmt;
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
-    sync::Arc,
 };
 use swc_core::common::sync::Lrc;
 use swc_core::common::{FileName, SourceFile, SourceMap};
@@ -148,7 +147,7 @@ impl ReportExt for Report {
 
 #[derive(Clone)]
 pub(crate) struct MockForgeProject<'a> {
-    pub files_name_to_source: HashMap<PathBuf, Arc<SourceFile>>,
+    pub files_name_to_source: HashMap<PathBuf, Lrc<SourceFile>>,
     pub test_manifest: ForgeManifest<'a>,
     pub manifest_file_content: Option<String>,
     pub cm: Lrc<SourceMap>,
@@ -187,7 +186,7 @@ impl<'a> MockForgeProject<'a> {
                 providers: None,
             }),
             manifest_file_content,
-            cm: Arc::default(),
+            cm: Lrc::default(),
         };
 
         for file in different_files {
@@ -207,7 +206,7 @@ impl<'a> MockForgeProject<'a> {
         let file_name = p.into();
         let source_file = self
             .cm
-            .new_source_file(Arc::new(FileName::Real(file_name.clone())), source.into());
+            .new_source_file(Lrc::new(FileName::Real(file_name.clone())), source.into());
 
         self.files_name_to_source.insert(file_name, source_file);
     }
@@ -217,8 +216,8 @@ impl<'a> ForgeProjectTrait<'a> for MockForgeProject<'a> {
     fn load_file(
         &self,
         p: impl AsRef<Path>,
-        source_map: Arc<SourceMap>,
-    ) -> std::io::Result<Arc<SourceFile>> {
+        source_map: Lrc<SourceMap>,
+    ) -> std::io::Result<Lrc<SourceFile>> {
         let source = self
             .files_name_to_source
             .get(p.as_ref())

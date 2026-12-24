@@ -738,7 +738,7 @@ pub(crate) fn scan_directory<'a>(
     let mut secret_logging_checker = SecretLoggingChecker::new(opts.secret_logging.suffixes());
     let mut auth_header_checker = AuthHeaderChecker::new();
     let mut arbitrary_code_execution_checker = ArbitraryCodeExecutionChecker::new();
-    let mut sql_checker = SqlInjectionChecker::new(std::sync::Arc::clone(&proj.sm));
+    let mut sql_checker = SqlInjectionChecker::new(proj.sm.clone());
 
     if run_secret_scanner
         && let Some(providers) = &manifest.providers

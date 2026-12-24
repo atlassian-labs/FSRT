@@ -44,9 +44,8 @@ use std::{
     ops::ControlFlow,
     path::PathBuf,
     rc::Rc,
-    sync::Arc,
 };
-use swc_core::common::SourceMap;
+use swc_core::common::{SourceMap, sync::Lrc};
 
 mod escaper;
 mod origin;
@@ -1212,7 +1211,7 @@ impl IntoVuln for SqlInjectionVuln {
 pub struct SqlInjectionChecker {
     vulns: Vec<SqlInjectionVuln>,
     seen: HashMap<(DefId, Location, SqlSink), usize>,
-    source_map: Arc<SourceMap>,
+    source_map: Lrc<SourceMap>,
     /// Shared with the policy of the entrypoint being checked.
     sink_origins: SinkOrigins,
 }
@@ -1233,7 +1232,7 @@ impl SqlInjectionChecker {
         })
     }
 
-    pub fn new(source_map: Arc<SourceMap>) -> Self {
+    pub fn new(source_map: Lrc<SourceMap>) -> Self {
         Self {
             vulns: vec![],
             seen: HashMap::new(),

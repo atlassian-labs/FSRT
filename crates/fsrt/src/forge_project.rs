@@ -9,7 +9,7 @@ use serde_yaml::Error as YamlError;
 use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use swc_core::common::sync::Lrc;
 use swc_core::common::{GLOBALS, Globals, Mark, SourceFile, SourceMap};
 use swc_core::ecma::ast::EsVersion;
 use swc_core::ecma::parser::{Syntax, TsSyntax, parse_file_as_module};
@@ -53,7 +53,7 @@ fn declared_packages(app_dir: &Path) -> Option<HashSet<String>> {
 }
 
 pub(crate) trait ForgeProjectTrait<'a> {
-    fn load_file(&self, path: impl AsRef<Path>, _: Arc<SourceMap>) -> io::Result<Arc<SourceFile>>;
+    fn load_file(&self, path: impl AsRef<Path>, _: Lrc<SourceMap>) -> io::Result<Lrc<SourceFile>>;
 
     #[inline]
     fn with_files_and_sourceroot<
@@ -69,7 +69,7 @@ pub(crate) trait ForgeProjectTrait<'a> {
         perm_map: &mut PermMap,
         suspicious_remotes: &HashSet<String>,
     ) -> crate::Result<ForgeProject<'_>> {
-        let sm = Arc::<SourceMap>::default();
+        let sm = Lrc::<SourceMap>::default();
         let target = EsVersion::latest();
         let globals = Globals::new();
         let mut ctx = AppCtx::new(src);
@@ -77,7 +77,7 @@ pub(crate) trait ForgeProjectTrait<'a> {
             ctx.set_declared_packages(packages);
         }
         let ctx = iter.into_iter().try_fold(ctx, |mut ctx, p| {
-            let sourcemap = Arc::clone(&sm);
+            let sourcemap = Lrc::clone(&sm);
             GLOBALS.set(&globals, || -> crate::Result<_> {
                 debug!(file = %p.display(), "parsing");
                 let parsed = (|| -> io::Result<_> {
@@ -150,7 +150,7 @@ pub(crate) trait ForgeProjectTrait<'a> {
 }
 pub(crate) struct ForgeProject<'a> {
     #[allow(dead_code)]
-    pub sm: Arc<SourceMap>,
+    pub sm: Lrc<SourceMap>,
     pub ctx: AppCtx,
     pub env: Environment,
     pub funcs: Vec<ResolvedEntryPoint<'a>>,
@@ -246,8 +246,8 @@ impl ForgeProjectTrait<'_> for ForgeProjectFromDir {
     fn load_file(
         &self,
         path: impl AsRef<Path>,
-        sourcemap: Arc<SourceMap>,
-    ) -> io::Result<Arc<SourceFile>> {
+        sourcemap: Lrc<SourceMap>,
+    ) -> io::Result<Lrc<SourceFile>> {
         sourcemap.load_file(path.as_ref())
     }
 
