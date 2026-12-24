@@ -642,7 +642,7 @@ fn hardcoded_property_value_is_still_reported() {
 
 #[test]
 fn arbitrary_code_execution_dynamic_inputs() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import * as childProcess from 'node:child_process';
         import { exec as runCommand, spawnSync } from 'child_process';
@@ -660,19 +660,25 @@ fn arbitrary_code_execution_dynamic_inputs() {
             execFileSync(input);
             fork(input);
         }",
+        "arbitrary-code-execution",
+        &[
+            "Critical Arbitrary-Code-Execution",
+            "Critical Arbitrary-Code-Execution",
+            "Critical Arbitrary-Code-Execution",
+            "Critical Arbitrary-Code-Execution",
+            "Critical Arbitrary-Code-Execution",
+            "Critical Arbitrary-Code-Execution",
+            "Critical Arbitrary-Code-Execution",
+            "Critical Arbitrary-Code-Execution",
+            "Critical Arbitrary-Code-Execution",
+            "Critical Arbitrary-Code-Execution",
+        ],
     );
-
-    let scan_result = scan_directory_test_with_args(
-        test_forge_project,
-        Args::parse_from(["fsrt", "--scanners", "arbitrary-code-execution"]),
-    );
-    assert!(scan_result.contains_arbitrary_code_execution_vuln(10));
-    assert!(scan_result.contains_vulns(10));
 }
 
 #[test]
 fn arbitrary_code_execution_commonjs_and_computed_member() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         const childProcess = require('child_process');
 
@@ -681,19 +687,18 @@ fn arbitrary_code_execution_commonjs_and_computed_member() {
             require('node:child_process').spawn(input.command, input.args);
             globalThis.eval(input.source);
         }",
+        "arbitrary-code-execution",
+        &[
+            "Critical Arbitrary-Code-Execution",
+            "Critical Arbitrary-Code-Execution",
+            "Critical Arbitrary-Code-Execution",
+        ],
     );
-
-    let scan_result = scan_directory_test_with_args(
-        test_forge_project,
-        Args::parse_from(["fsrt", "--scanners", "arbitrary-code-execution"]),
-    );
-    assert!(scan_result.contains_arbitrary_code_execution_vuln(3));
-    assert!(scan_result.contains_vulns(3));
 }
 
 #[test]
 fn arbitrary_code_execution_ignores_static_inputs_and_unrelated_methods() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import { exec, spawn } from 'node:child_process';
         const body = 'return ' + '1';
@@ -708,13 +713,9 @@ fn arbitrary_code_execution_ignores_static_inputs_and_unrelated_methods() {
             const localRunner = { spawn(value) { return value; } };
             localRunner.spawn(input);
         }",
+        "arbitrary-code-execution",
+        &[],
     );
-
-    let scan_result = scan_directory_test_with_args(
-        test_forge_project,
-        Args::parse_from(["fsrt", "--scanners", "arbitrary-code-execution"]),
-    );
-    assert!(scan_result.has_no_vulns());
 }
 
 #[test]
@@ -750,7 +751,7 @@ fn test_secret_vuln() {
 
 #[test]
 fn with_multiple_files() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.tsx
         import ForgeUI, { render, Fragment, Macro, Text } from '@forge/ui'; \n
         import test_function from 'test_function'; \n
@@ -758,16 +759,15 @@ fn with_multiple_files() {
         export const run = render(<Macro app={<App />} />); 
         // src/test_function.tsx
         export default function test() { let test1 = 'test_one'; console.log('test_function') }",
+        "",
+        &[],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.has_no_vulns());
 }
 
 // secret checker integration tests
 #[test]
 fn secret_vuln_default_import() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.tsx
         import ForgeUI, { render, Macro } from '@forge/ui';
         import jwt from 'jsonwebtoken';
@@ -778,16 +778,14 @@ fn secret_vuln_default_import() {
         } 
 
         export const run = render(<Macro app={<App />} />);",
+        "",
+        &["High Hardcoded-Secret"],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_secret_vuln(1));
-    assert!(scan_result.contains_vulns(1))
 }
 
 #[test]
 fn secret_vuln_named_import() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.tsx
         import {AES} from 'crypto-js'
         import ForgeUI, { render, Macro } from '@forge/ui';
@@ -797,16 +795,14 @@ fn secret_vuln_named_import() {
         } 
 
         export const run = render(<Macro app={<App />} />);",
+        "",
+        &["High Hardcoded-Secret"],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_secret_vuln(1));
-    assert!(scan_result.contains_vulns(1))
 }
 
 #[test]
 fn secret_vuln_star_import() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.tsx
         import ForgeUI, { render, Macro } from '@forge/ui';
         import * as atlassian_jwt from 'atlassian-jwt';
@@ -816,16 +812,14 @@ fn secret_vuln_star_import() {
         } 
 
         export const run = render(<Macro app={<App />} />);",
+        "",
+        &["High Hardcoded-Secret"],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_secret_vuln(1));
-    assert!(scan_result.contains_vulns(1))
 }
 
 #[test]
 fn secret_vuln_global_import() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.tsx
         import ForgeUI, { render, Macro } from '@forge/ui';
         import * as atlassian_jwt from 'atlassian-jwt';
@@ -837,16 +831,14 @@ fn secret_vuln_global_import() {
         } 
 
         export const run = render(<Macro app={<App />} />);",
+        "",
+        &["High Hardcoded-Secret"],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_secret_vuln(1));
-    assert!(scan_result.contains_vulns(1))
 }
 
 #[test]
 fn secret_vuln_object() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.tsx
         import ForgeUI, { render, Macro } from '@forge/ui';
         import * as atlassian_jwt from 'atlassian-jwt';
@@ -860,16 +852,14 @@ fn secret_vuln_object() {
         } 
 
         export const run = render(<Macro app={<App />} />);",
+        "",
+        &["High Hardcoded-Secret"],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_secret_vuln(1));
-    assert!(scan_result.contains_vulns(1))
 }
 
 #[test]
 fn secret_vuln_in_use_effect_hook() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.tsx
         import ForgeUI, { render, Macro, useEffect } from '@forge/ui';
         import * as atlassian_jwt from 'atlassian-jwt';
@@ -890,16 +880,14 @@ fn secret_vuln_in_use_effect_hook() {
         } 
 
         export const run = render(<Macro app={<App />} />);",
+        "",
+        &["High Hardcoded-Secret"],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_secret_vuln(1));
-    assert!(scan_result.contains_vulns(1))
 }
 
 #[test]
 fn secret_vuln_object_unknown() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.tsx
         import ForgeUI, { render, Macro } from '@forge/ui';
         import * as atlassian_jwt from 'atlassian-jwt';
@@ -918,11 +906,9 @@ fn secret_vuln_object_unknown() {
         } 
 
         export const run = render(<Macro app={<App />} />);",
+        "",
+        &["High Hardcoded-Secret"],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_secret_vuln(1));
-    assert!(scan_result.contains_vulns(1))
 }
 
 #[test]
@@ -959,7 +945,7 @@ fn secret_vuln_object_reassignment() {
 
 #[test]
 fn unauthz_vuln_function_called_in_object() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.tsx
         import ForgeUI, { render, Fragment, Macro, Text } from '@forge/ui';
         import api, { route, fetch } from '@forge/api';
@@ -1004,15 +990,14 @@ fn unauthz_vuln_function_called_in_object() {
             id: ari:cloud:ecosystem::app/07b89c0f-949a-4905-9de9-6c9521035986
         permissions:
             scopes: []",
+        "",
+        &[],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_vulns(0))
 }
 
 #[test]
 fn authz_function_called_in_object() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.tsx
         import ForgeUI, { render, Fragment, Macro, Text } from '@forge/ui';
         import api, { route, fetch } from '@forge/api';
@@ -1053,17 +1038,16 @@ fn authz_function_called_in_object() {
             id: ari:cloud:ecosystem::app/07b89c0f-949a-4905-9de9-6c9521035986
         permissions:
             scopes: []",
+        "",
+        &["High Authorization"],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_vulns(1))
 }
 
 // Tests that calls to /wiki/api/v2/app/properties are in TRIVIAL_API_PREFIXES and
 // are not flagged by the AuthZ scanner even without a prior authorize() call.
 #[test]
 fn wiki_api_v2_app_properties_not_flagged_by_authz() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.tsx
         import ForgeUI, { render, Fragment, Macro, Text } from '@forge/ui';
         import api, { route } from '@forge/api';
@@ -1094,17 +1078,16 @@ fn wiki_api_v2_app_properties_not_flagged_by_authz() {
             id: ari:cloud:ecosystem::app/07b89c0f-949a-4905-9de9-6c9521035986
         permissions:
             scopes: []",
+        "",
+        &[],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_vulns(0))
 }
 
 // A non-allowlisted Confluence path without authorize() SHOULD be flagged,
 // confirming wiki_api_v2_app_properties_not_flagged_by_authzis is actually exercising the allowlist.
 #[test]
 fn non_allowlisted_confluence_path_flagged_by_authz() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.tsx
         import ForgeUI, { render, Fragment, Macro, Text } from '@forge/ui';
         import api, { route } from '@forge/api';
@@ -1135,15 +1118,14 @@ fn non_allowlisted_confluence_path_flagged_by_authz() {
             id: ari:cloud:ecosystem::app/07b89c0f-949a-4905-9de9-6c9521035986
         permissions:
             scopes: []",
+        "",
+        &["High Authorization"],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_vulns(1))
 }
 
 #[test]
 fn secret_vuln_fetch_header() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.tsx
         import ForgeUI, { render, Macro } from '@forge/ui';
         import { fetch } from '@forge/api';
@@ -1162,11 +1144,9 @@ fn secret_vuln_fetch_header() {
         } 
 
         export const run = render(<Macro app={<App />} />);",
+        "",
+        &["High Hardcoded-Secret"],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_secret_vuln(1));
-    assert!(scan_result.contains_vulns(1));
 }
 
 // Tests that API tokens on a fetch to a non-admin Atlassian URL are detected
@@ -1417,7 +1397,7 @@ fn repeated_global_fetch_is_recognized_without_matching_a_local_function() {
 // When this limitation is fixed, update assertions to expect 1 basic_auth_vuln and 1 total vuln.
 #[test]
 fn fetch_http_basic_authorization_module_scope_headers() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.jsx
         import ForgeUI, { render, Macro, Fragment, Text } from '@forge/ui';
         import { fetch } from '@forge/api';
@@ -1441,12 +1421,9 @@ fn fetch_http_basic_authorization_module_scope_headers() {
         }
 
         export const run = render(<Macro app={<App />} />);",
+        "",
+        &[],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_api_token_vuln(0));
-    assert!(scan_result.contains_secret_vuln(0));
-    assert!(scan_result.contains_vulns(0));
 }
 
 // #[test]
@@ -1690,7 +1667,7 @@ fn secret_vuln_fetch_header_reassigned() {
 
 #[test]
 fn basic_authz_vuln() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.jsx
         import ForgeUI, { render, Macro, Fragment, Text } from '@forge/ui';
         import api, { route } from '@forge/api';
@@ -1729,16 +1706,14 @@ fn basic_authz_vuln() {
             id: ari:cloud:ecosystem::app/07b89c0f-949a-4905-9de9-6c9521035986
         permissions:
             scopes: []",
+        "",
+        &["High Authorization"],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_authz_vuln(1));
-    assert!(scan_result.contains_vulns(1));
 }
 
 #[test]
 fn api_route_authz_vuln() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import api, { route } from '@forge/api';
 
@@ -1765,16 +1740,14 @@ fn api_route_authz_vuln() {
             id: ari:cloud:ecosystem::app/07b89c0f-949a-4905-9de9-6c9521035986
         permissions:
             scopes: []",
+        "",
+        &["High Authorization"],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_authz_vuln(1));
-    assert!(scan_result.contains_vulns(1));
 }
 
 #[test]
 fn basic_authz_vuln_non_default() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.jsx
         import ForgeUI, { render, Macro, Fragment, Text } from '@forge/ui';
         import { route, asApp } from '@forge/api';
@@ -1813,16 +1786,14 @@ fn basic_authz_vuln_non_default() {
             id: ari:cloud:ecosystem::app/07b89c0f-949a-4905-9de9-6c9521035986
         permissions:
             scopes: []",
+        "",
+        &["High Authorization"],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_authz_vuln(1));
-    assert!(scan_result.contains_vulns(1));
 }
 
 #[test]
 fn basic_authz_vuln_non_default_renamed() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.jsx
         import ForgeUI, { render, Macro, Fragment, Text } from '@forge/ui';
         import { route, asApp as pineapple } from '@forge/api';
@@ -1861,16 +1832,14 @@ fn basic_authz_vuln_non_default_renamed() {
             id: ari:cloud:ecosystem::app/07b89c0f-949a-4905-9de9-6c9521035986
         permissions:
             scopes: []",
+        "",
+        &["High Authorization"],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_authz_vuln(1));
-    assert!(scan_result.contains_vulns(1));
 }
 
 #[test]
 fn basic_authz_vuln_default_and_renamed_and() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.jsx
         import ForgeUI, { render, Macro, Fragment, Text } from '@forge/ui';
         import api, {route, asApp as pineapple } from '@forge/api';
@@ -1909,16 +1878,14 @@ fn basic_authz_vuln_default_and_renamed_and() {
             id: ari:cloud:ecosystem::app/07b89c0f-949a-4905-9de9-6c9521035986
         permissions:
             scopes: []",
+        "",
+        &["High Authorization"],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_authz_vuln(1));
-    assert!(scan_result.contains_vulns(1));
 }
 
 #[test]
 fn basic_false_authz_vuln_renamed() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.jsx
         import ForgeUI, { render, Macro, Fragment, Text } from '@forge/ui';
         import { route, asApp as pineapple } from '@forge/api';
@@ -1957,15 +1924,14 @@ fn basic_false_authz_vuln_renamed() {
             id: ari:cloud:ecosystem::app/07b89c0f-949a-4905-9de9-6c9521035986
         permissions:
             scopes: []",
+        "",
+        &[],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_vulns(0));
 }
 
 #[test]
 fn rovo_function_basic_authz_vuln() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.jsx
         import ForgeUI, { render, Macro, Fragment, Text } from '@forge/ui';
         import api, { route } from '@forge/api';
@@ -2024,11 +1990,9 @@ fn rovo_function_basic_authz_vuln() {
                   - test-backend.example.com
         app:
             id: ari:cloud:ecosystem::app/07b89c0f-949a-4905-9de9-6c9521035986",
+        "",
+        &["High Authorization"],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_authz_vuln(1));
-    assert!(scan_result.contains_vulns(1));
 }
 
 #[test]
@@ -2217,7 +2181,7 @@ fn graphql_compass() {
 
 #[test]
 fn global_webhook_secret() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.tsx
         import ForgeUI, { render, Fragment, Macro, Text } from '@forge/ui';
         import api, { route, fetch } from '@forge/api';
@@ -2256,15 +2220,14 @@ fn global_webhook_secret() {
         permissions:
           scopes:
             - read:component:compass",
+        "",
+        &["High Hardcoded-Secret"],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_secret_vuln(1));
 }
 
 #[test]
 fn global_webhook_secret_no_post() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.tsx
         import ForgeUI, { render, Fragment, Macro, Text } from '@forge/ui';
         import api, { route, fetch } from '@forge/api';
@@ -2303,15 +2266,14 @@ fn global_webhook_secret_no_post() {
         permissions:
           scopes:
             - read:component:compass",
+        "",
+        &[],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_secret_vuln(0));
 }
 
 #[test]
 fn global_secret_vuln() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.tsx
         import ForgeUI, { render, Fragment, Macro, Text } from '@forge/ui';
         import api, { route, fetch } from '@forge/api';
@@ -2350,16 +2312,14 @@ fn global_secret_vuln() {
         permissions:
           scopes:
             - read:component:compass",
+        "",
+        &["High Hardcoded-Secret"],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_secret_vuln(1));
-    assert!(scan_result.contains_vulns(1));
 }
 
 #[test]
 fn global_secret_no_vuln() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.tsx
         import ForgeUI, { render, Fragment, Macro, Text } from '@forge/ui';
         import api, { route, fetch } from '@forge/api';
@@ -2398,15 +2358,14 @@ fn global_secret_no_vuln() {
         permissions:
           scopes:
             - read:component:compass",
+        "",
+        &[],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_vulns(0));
 }
 
 #[test]
 fn global_secret_vuln_reset() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.tsx
         import ForgeUI, { render, Fragment, Macro, Text } from '@forge/ui';
         import api, { route, fetch } from '@forge/api';
@@ -2447,15 +2406,14 @@ fn global_secret_vuln_reset() {
         permissions:
           scopes:
             - read:component:compass",
+        "",
+        &[],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_vulns(0));
 }
 
 #[test]
 fn global_secret_vuln_alternate_file() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/constants.ts
         export const secret = 'SECRET'
         // src/index.tsx
@@ -2495,16 +2453,14 @@ fn global_secret_vuln_alternate_file() {
         permissions:
           scopes:
             - read:component:compass",
+        "",
+        &["High Hardcoded-Secret"],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_secret_vuln(1));
-    assert!(scan_result.contains_vulns(1));
 }
 
 #[test]
 fn graphqlgateway_compass() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.tsx
         import ForgeUI, { render, Fragment, Macro, Text } from '@forge/ui';
         import api, { route, fetch } from '@forge/api';
@@ -2550,15 +2506,14 @@ fn graphqlgateway_compass() {
         permissions:
           scopes:
             - read:component:compass",
+        "",
+        &[],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_vulns(0));
 }
 
 #[test]
 fn kvs_is_valid_authn() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.tsx
         import { kvs } from '@forge/kvs';
         import api from '@forge/api';
@@ -2581,15 +2536,14 @@ fn kvs_is_valid_authn() {
             id: ari:cloud:ecosystem::app/07b89c0f-949a-4905-9de9-6c9521035986
         permissions:
             scopes: []",
+        "",
+        &[],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_vulns(0))
 }
 
 #[test]
 fn secrets_hardcoded_in_manifest_query_params() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.jsx
         import ForgeUI, { render, Macro, Text } from '@forge/ui';
         
@@ -2623,16 +2577,14 @@ providers:
                     client_secret: 'harcoded_secret'
                     grant_type: client_credentials
         ",
+        "",
+        &["High Hardcoded-Secret-OAuth-Provider"],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_secret_vuln(1));
-    assert!(scan_result.contains_vulns(1));
 }
 
 #[test]
 fn secrets_hardcoded_in_manifest_exchange() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.jsx
         import ForgeUI, { render, Macro, Text } from '@forge/ui';
         
@@ -2673,16 +2625,14 @@ providers:
                         grant_type: client_credentials
                         token: '{{not_hardcoded_token}}'
         ",
+        "",
+        &["High Hardcoded-Secret-OAuth-Provider"],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_secret_vuln(1));
-    assert!(scan_result.contains_vulns(1));
 }
 
 #[test]
 fn secrets_hardcoded_in_manifest_refresh() {
-    let test_forge_project = MockForgeProject::files_from_string(
+    check(
         "// src/index.jsx
         import ForgeUI, { render, Macro, Text } from '@forge/ui';
         
@@ -2733,11 +2683,12 @@ providers:
                         client_secret: 'hardcoded_secret'
                         refresh_token: 'hardcoded_refresh_token'
         ",
+        "",
+        &[
+            "High Hardcoded-Secret-OAuth-Provider",
+            "High Hardcoded-Secret-OAuth-Provider",
+        ],
     );
-
-    let scan_result = scan_directory_test(test_forge_project);
-    assert!(scan_result.contains_secret_vuln(2));
-    assert!(scan_result.contains_vulns(2));
 }
 
 // -----------------------------------------------------------------------------
@@ -3087,22 +3038,20 @@ fn sql_injection_requires_confirmed_forge_sql_imports() {
 
 #[test]
 fn sql_injection_reports_direct_payload_interpolation() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import sql from '@forge/sql';
         export async function run(payload) {
             await sql.executeRaw(`SELECT * FROM users WHERE id = '${payload.id}'`);
         }",
+        "sql-injection",
+        &["High forge-sql-injection"],
     );
-
-    let report = scan_sql_injection_test(project);
-    assert!(report.contains_sql_vuln(Severity::High, 1));
-    assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
 
 #[test]
 fn sql_injection_accepts_literals_and_bound_values() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import sql from '@forge/sql';
         export async function run(payload) {
@@ -3111,16 +3060,14 @@ fn sql_injection_accepts_literals_and_bound_values() {
                 .bindParams(payload.id)
                 .execute();
         }",
+        "sql-injection",
+        &[],
     );
-
-    let report = scan_sql_injection_test(project);
-    assert!(report.contains_sql_vuln(Severity::High, 0));
-    assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
 
 #[test]
 fn sql_injection_accepts_constant_query_variable_with_bound_parameter() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import sql from '@forge/sql';
         export const deleteStandupUpdate = async (id) => {
@@ -3134,16 +3081,14 @@ fn sql_injection_accepts_constant_query_variable_with_bound_parameter() {
         export async function run(payload) {
             await deleteStandupUpdate(payload.id);
         }",
+        "sql-injection",
+        &[],
     );
-
-    let report = scan_sql_injection_test(project);
-    assert!(report.contains_sql_vuln(Severity::High, 0));
-    assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
 
 #[test]
 fn sql_injection_accepts_numeric_result_interpolation() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import sql from '@forge/sql';
         export async function run(payload) {
@@ -3153,16 +3098,14 @@ fn sql_injection_accepts_numeric_result_interpolation() {
             const offset = Math.max(Math.floor(requestedOffset), 0);
             await sql.prepare(`SELECT * FROM users LIMIT ${limit} OFFSET ${offset}`).execute();
         }",
+        "sql-injection",
+        &[],
     );
-
-    let report = scan_sql_injection_test(project);
-    assert!(report.contains_sql_vuln(Severity::High, 0));
-    assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
 
 #[test]
 fn sql_injection_accepts_numeric_builtins_arithmetic_and_local_returns() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import sql from '@forge/sql';
         function safeOffset(value) {
@@ -3179,11 +3122,9 @@ fn sql_injection_accepts_numeric_builtins_arithmetic_and_local_returns() {
                 ' /* ratio ' + floated + ' */'
             ).execute();
         }",
+        "sql-injection",
+        &[],
     );
-
-    let report = scan_sql_injection_test(project);
-    assert!(report.contains_sql_vuln(Severity::High, 0));
-    assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
 
 #[test]
@@ -3282,7 +3223,7 @@ fn sql_injection_tracks_local_function_arguments_and_returns() {
 
 #[test]
 fn sql_injection_tracks_payload_through_projected_object_arguments() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import Resolver from '@forge/resolver';
         import sql from '@forge/sql';
@@ -3297,16 +3238,14 @@ fn sql_injection_tracks_payload_through_projected_object_arguments() {
             await editProject({ projectId: payload.projectId });
         });
         export const run = resolver.getDefinitions();",
+        "sql-injection",
+        &["High forge-sql-injection"],
     );
-
-    let report = scan_sql_injection_test(project);
-    assert!(report.contains_sql_vuln(Severity::High, 1));
-    assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
 
 #[test]
 fn sql_injection_accepts_numeric_result_through_deep_options() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import Resolver from '@forge/resolver';
         import sql from '@forge/sql';
@@ -3321,11 +3260,9 @@ fn sql_injection_accepts_numeric_result_through_deep_options() {
         }
         resolver.define('list', async ({ payload }) => list('account', { page: payload.page }));
         export const run = resolver.getDefinitions();",
+        "sql-injection",
+        &[],
     );
-
-    let report = scan_sql_injection_test(project);
-    assert!(report.contains_sql_vuln(Severity::High, 0));
-    assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
 
 #[test]
@@ -3358,7 +3295,7 @@ fn sql_injection_ignores_transpiled_sql_calls_without_import_provenance() {
 
 #[test]
 fn sql_injection_supports_esm_import_aliases() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import forgeSql from '@forge/sql';
         import { migrationRunner as migrations } from '@forge/sql';
@@ -3366,14 +3303,14 @@ fn sql_injection_supports_esm_import_aliases() {
             await forgeSql.executeRaw(`SELECT * FROM users WHERE id = ${payload.id}`);
             migrations.enqueue('create-index', `CREATE INDEX ${payload.name} ON users(id)`);
         }",
+        "sql-injection",
+        &["High forge-sql-injection", "High forge-sql-injection"],
     );
-
-    assert!(scan_sql_injection_test(project).contains_sql_vuln(Severity::High, 2));
 }
 
 #[test]
 fn sql_injection_only_flags_unbound_limit_and_offset_in_mixed_query() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import sql from '@forge/sql';
         export async function run(payload) {
@@ -3397,26 +3334,22 @@ fn sql_injection_only_flags_unbound_limit_and_offset_in_mixed_query() {
                 .bindParams(...params)
                 .execute();
         }",
+        "sql-injection",
+        &["High forge-sql-injection"],
     );
-
-    let report = scan_sql_injection_test(project);
-    assert!(report.contains_sql_vuln(Severity::High, 1));
-    assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
 
 #[test]
 fn sql_injection_does_not_match_confirmed_other_sql_package() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import sql from 'another-sql-library';
         export async function run(payload) {
             await sql.executeRaw(`SELECT * FROM users WHERE id = '${payload.id}'`);
         }",
+        "sql-injection",
+        &[],
     );
-
-    let report = scan_sql_injection_test(project);
-    assert!(report.contains_sql_vuln(Severity::High, 0));
-    assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
 
 #[test]
@@ -3463,7 +3396,7 @@ fn sql_injection_treats_api_and_storage_results_as_untrusted() {
 
 #[test]
 fn sql_injection_tracks_destructuring_and_containers() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import sql from '@forge/sql';
         export async function run(payload) {
@@ -3472,14 +3405,14 @@ fn sql_injection_tracks_destructuring_and_containers() {
             const [value] = container.values;
             await sql.executeRaw(`SELECT * FROM users WHERE id = '${value}'`);
         }",
+        "sql-injection",
+        &["High forge-sql-injection"],
     );
-
-    assert!(scan_sql_injection_test(project).contains_sql_vuln(Severity::High, 1));
 }
 
 #[test]
 fn sql_injection_joins_trusted_and_untrusted_branches() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import sql from '@forge/sql';
         export async function run(payload) {
@@ -3489,9 +3422,9 @@ fn sql_injection_joins_trusted_and_untrusted_branches() {
             }
             await sql.executeRaw(`SELECT * FROM ${table}`);
         }",
+        "sql-injection",
+        &["High forge-sql-injection"],
     );
-
-    assert!(scan_sql_injection_test(project).contains_sql_vuln(Severity::High, 1));
 }
 
 #[test]
@@ -3563,7 +3496,7 @@ fn sql_injection_uses_strong_updates_for_definite_assignments() {
 
 #[test]
 fn sql_injection_preserves_constant_structure_across_local_arguments() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import sql from '@forge/sql';
         async function remove(table, column, value) {
@@ -3574,9 +3507,9 @@ fn sql_injection_preserves_constant_structure_across_local_arguments() {
         export async function run(payload) {
             await remove('users', 'id', payload.id);
         }",
+        "sql-injection",
+        &[],
     );
-
-    assert!(scan_sql_injection_test(project).has_no_vulns());
 }
 
 #[test]
@@ -3638,7 +3571,7 @@ fn sql_injection_tracks_transformed_payload_through_cross_file_helpers() {
 
 #[test]
 fn sql_injection_tracks_storage_read_variants() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import { storage } from '@forge/api';
         import { kvs } from '@forge/kvs';
@@ -3649,28 +3582,27 @@ fn sql_injection_tracks_storage_read_variants() {
             await sql.executeRaw(`SELECT * FROM users ${first}`);
             await sql.executeRaw(`SELECT * FROM groups ${second.results[0].value}`);
         }",
+        "sql-injection",
+        &["High forge-sql-injection", "High forge-sql-injection"],
     );
-
-    assert!(scan_sql_injection_test(project).contains_sql_vuln(Severity::High, 2));
 }
 
 #[test]
 fn sql_injection_checks_migration_runner_query_argument() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import { migrationRunner } from '@forge/sql';
         export async function run(payload) {
             migrationRunner.enqueue('migration-1', `CREATE INDEX ${payload.indexName} ON users(id)`);
         }",
+        "sql-injection",
+        &["High forge-sql-injection"],
     );
-
-    let report = scan_sql_injection_test(project);
-    assert!(report.contains_sql_vuln(Severity::High, 1));
 }
 
 #[test]
 fn sql_injection_tracks_concatenation_aliases_and_string_transformations() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import sql from '@forge/sql';
         export async function run(payload) {
@@ -3678,31 +3610,28 @@ fn sql_injection_tracks_concatenation_aliases_and_string_transformations() {
             const query = 'SELECT * FROM users WHERE id = ' + id;
             await sql.executeRaw(query);
         }",
+        "sql-injection",
+        &["High forge-sql-injection"],
     );
-
-    let report = scan_sql_injection_test(project);
-    assert!(report.contains_sql_vuln(Severity::High, 1));
 }
 
 #[test]
 fn sql_injection_accepts_ir_proven_constant_alternatives() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import sql from '@forge/sql';
         export async function run(payload) {
             const table = payload.type === 'active' ? 'active_users' : 'archived_users';
             await sql.executeRaw(`SELECT * FROM ${table}`);
         }",
+        "sql-injection",
+        &[],
     );
-
-    let report = scan_sql_injection_test(project);
-    assert!(report.contains_sql_vuln(Severity::High, 0));
-    assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
 
 #[test]
 fn sql_injection_preserves_fixed_structure_separately_from_returned_parameters() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import sql from '@forge/sql';
         function buildFilter(filtered, status) {
@@ -3722,16 +3651,14 @@ fn sql_injection_preserves_fixed_structure_separately_from_returned_parameters()
                 .bindParams(...filter.params)
                 .execute();
         }",
+        "sql-injection",
+        &[],
     );
-
-    let report = scan_sql_injection_test(project);
-    assert!(report.contains_sql_vuln(Severity::High, 0));
-    assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
 
 #[test]
 fn sql_injection_rejects_untrusted_text_in_returned_structural_fragment() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import sql from '@forge/sql';
         function buildFilter(fragment, status) {
@@ -3749,16 +3676,14 @@ fn sql_injection_rejects_untrusted_text_in_returned_structural_fragment() {
                 .bindParams(...filter.params)
                 .execute();
         }",
+        "sql-injection",
+        &["High forge-sql-injection"],
     );
-
-    let report = scan_sql_injection_test(project);
-    assert!(report.contains_sql_vuln(Severity::High, 1));
-    assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
 
 #[test]
 fn sql_injection_accepts_exact_array_and_set_identifier_allowlists() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import sql from '@forge/sql';
         const VALID_COLUMNS = new Set(['name', 'email']);
@@ -3774,11 +3699,9 @@ fn sql_injection_accepts_exact_array_and_set_identifier_allowlists() {
             await sql.prepare(`SELECT * FROM users ORDER BY ${sort}`).execute();
             await update(payload.column, payload.value);
         }",
+        "sql-injection",
+        &[],
     );
-
-    let report = scan_sql_injection_test(project);
-    assert!(report.contains_sql_vuln(Severity::High, 0));
-    assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
 
 #[test]
@@ -3888,7 +3811,7 @@ fn sql_injection_rejects_dynamic_or_shadowed_identifier_allowlists() {
 
 #[test]
 fn sql_injection_accepts_literal_placeholder_list_generation() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import sql from '@forge/sql';
         function buildPlaceholders(count) {
@@ -3917,16 +3840,14 @@ fn sql_injection_accepts_literal_placeholder_list_generation() {
             await sql.prepare(buildQuery(payload.ids))
                 .bindParams(...payload.ids).execute();
         }",
+        "sql-injection",
+        &[],
     );
-
-    let report = scan_sql_injection_test(project);
-    assert!(report.contains_sql_vuln(Severity::High, 0));
-    assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
 
 #[test]
 fn sql_injection_accepts_local_array_length_for_placeholder_indexes() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import sql from '@forge/sql';
         export async function run(payload) {
@@ -3944,11 +3865,9 @@ fn sql_injection_accepts_local_array_length_for_placeholder_indexes() {
             params.push(payload.startAt);
             await sql.prepare(query).bindParams(...params).execute();
         }",
+        "sql-injection",
+        &[],
     );
-
-    let report = scan_sql_injection_test(project);
-    assert!(report.contains_sql_vuln(Severity::High, 0));
-    assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
 
 #[test]
@@ -4047,30 +3966,29 @@ fn sql_injection_rejects_dynamic_placeholder_tokens_separators_and_constructors(
 
 #[test]
 fn sql_injection_reports_each_distinct_sink_location_once() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import sql from '@forge/sql';
         export async function run(payload) {
             await sql.executeRaw(`SELECT * FROM users WHERE id = ${payload.id}`);
             await sql.executeRaw(`SELECT * FROM projects WHERE id = ${payload.projectId}`);
         }",
+        "sql-injection",
+        &["High forge-sql-injection", "High forge-sql-injection"],
     );
-
-    let report = scan_sql_injection_test(project);
-    assert!(report.contains_sql_vuln(Severity::High, 2));
 }
 
 #[test]
 fn sql_injection_ignores_unsupported_execute_api() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import sql from '@forge/sql';
         export async function run(payload) {
             await sql.execute(`SELECT * FROM users WHERE id = ${payload.id}`);
         }",
+        "sql-injection",
+        &[],
     );
-
-    assert!(scan_sql_injection_test(project).has_no_vulns());
 }
 
 #[test]
@@ -4210,7 +4128,7 @@ fn sql_injection_tracks_request_and_external_response_reads() {
 
 #[test]
 fn sql_injection_tracks_api_sources_through_local_returns() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import api from '@forge/api';
         import sql from '@forge/sql';
@@ -4221,24 +4139,23 @@ fn sql_injection_tracks_api_sources_through_local_returns() {
         export async function run() {
             await sql.executeRaw(`SELECT * FROM issues WHERE summary = '${await getSummary()}'`);
         }",
+        "sql-injection",
+        &["High forge-sql-injection"],
     );
-    let report = scan_sql_injection_test(project);
-    assert!(report.contains_sql_vuln(Severity::High, 1));
-    assert!(report.contains_sql_vuln(Severity::Low, 0));
 }
 
 #[test]
 fn sql_injection_tracks_prepared_statement_results() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import sql from '@forge/sql';
         export async function run() {
             const rows = await sql.prepare('SELECT name FROM users').execute();
             await sql.executeRaw(`SELECT * FROM audit WHERE actor = '${rows[0].name}'`);
         }",
+        "sql-injection",
+        &["High forge-sql-injection"],
     );
-    let report = scan_sql_injection_test(project);
-    assert!(report.contains_sql_vuln(Severity::High, 1));
 }
 
 #[test]
@@ -4258,7 +4175,7 @@ fn sql_injection_reports_unresolved_computed_properties_as_low() {
 
 #[test]
 fn sql_injection_does_not_match_proven_local_receiver() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         function customLibrary() {
             return { executeRaw() {} };
@@ -4267,20 +4184,22 @@ fn sql_injection_does_not_match_proven_local_receiver() {
         export async function run(payload) {
             await sql.executeRaw(`not SQL ${payload.id}`);
         }",
+        "sql-injection",
+        &[],
     );
-    assert!(scan_sql_injection_test(project).has_no_vulns());
 }
 
 #[test]
 fn sql_injection_ignores_migration_id_argument() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import { migrationRunner } from '@forge/sql';
         export async function run(payload) {
             migrationRunner.enqueue(payload.id, 'CREATE TABLE users (id INT)');
         }",
+        "sql-injection",
+        &[],
     );
-    assert!(scan_sql_injection_test(project).has_no_vulns());
 }
 
 // -----------------------------------------------------------------------------
@@ -4634,7 +4553,7 @@ permissions: { scopes: [] }
 
 #[test]
 fn sql_injection_tracks_returned_api_data_through_wrapped_fields() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import api from '@forge/api';
         import sql from '@forge/sql';
@@ -4647,14 +4566,14 @@ fn sql_injection_tracks_returned_api_data_through_wrapped_fields() {
             const result = await load();
             await sql.executeRaw(`SELECT ${result.fragment}`);
         }",
+        "sql-injection",
+        &["High forge-sql-injection"],
     );
-    let report = scan_sql_injection_test(project);
-    assert!(report.contains_sql_vuln(Severity::High, 1), "{report:#?}");
 }
 
 #[test]
 fn sql_injection_reports_the_last_assigned_untrusted_value() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import api from '@forge/api';
         import sql from '@forge/sql';
@@ -4664,9 +4583,9 @@ fn sql_injection_reports_the_last_assigned_untrusted_value() {
             fragment = response.fields.summary;
             await sql.prepare(`SELECT ${fragment}`);
         }",
+        "sql-injection",
+        &["High forge-sql-injection"],
     );
-    let report = scan_sql_injection_test(project);
-    assert!(report.contains_sql_vuln(Severity::High, 1));
 }
 
 #[test]
@@ -4691,7 +4610,7 @@ fn sql_injection_numeric_provenance_does_not_promote_unknown_sql_to_high() {
 
 #[test]
 fn sql_injection_tracks_payload_through_cross_file_projected_arguments() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import Resolver from '@forge/resolver';
         import sql from '@forge/sql';
@@ -4708,14 +4627,14 @@ fn sql_injection_tracks_payload_through_cross_file_projected_arguments() {
             const values = [field];
             return `SELECT ${values.join(',')}`;
         }",
+        "sql-injection",
+        &["High forge-sql-injection"],
     );
-    let report = scan_sql_injection_test(project);
-    assert!(report.contains_sql_vuln(Severity::High, 1), "{report:#?}");
 }
 
 #[test]
 fn sql_injection_reports_either_untrusted_branch_alternative() {
-    let project = MockForgeProject::files_from_string(
+    check(
         "// src/index.js
         import api, { storage } from '@forge/api';
         import sql from '@forge/sql';
@@ -4726,9 +4645,9 @@ fn sql_injection_reports_either_untrusted_branch_alternative() {
             else { fragment = await api.asApp().requestJira('/rest/api/3/issue/ABC-1'); }
             await sql.prepare(identity(fragment));
         }",
+        "sql-injection",
+        &["High forge-sql-injection"],
     );
-    let report = scan_sql_injection_test(project);
-    assert!(report.contains_sql_vuln(Severity::High, 1), "{report:#?}");
 }
 
 #[test]

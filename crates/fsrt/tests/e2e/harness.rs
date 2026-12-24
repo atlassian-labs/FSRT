@@ -3,7 +3,7 @@
 use clap::Parser;
 use forge_analyzer::{
     definitions::PackageData,
-    reporter::{Report, Severity},
+    reporter::{Report, Severity, Vulnerability},
 };
 use forge_loader::manifest::{ForgeManifest, FunctionMod};
 use forge_project::ForgeProjectTrait;
@@ -247,4 +247,33 @@ pub fn scan_sql_injection_test(
         forge_test_proj,
         Args::parse_from(["fsrt", "--scanners", "sql-injection"]),
     )
+}
+
+/// A finding as `<severity> <check name>`, without the hash that makes the name unique.
+fn finding(vuln: &Vulnerability) -> String {
+    let name = vuln.check_name();
+    let name = name.strip_prefix("Custom-Check-").unwrap_or(name);
+    let name = match name.rsplit_once('-') {
+        Some((name, hash)) if hash.bytes().all(|byte| byte.is_ascii_digit()) => name,
+        _ => name,
+    };
+    format!("{:?} {name}", vuln.severity())
+}
+
+/// Scans `files` and compares every finding, sorted, with `expected`.
+///
+/// Each file starts with a `// path` line; without a `manifest.yml`, `run` in `src/index` is the
+/// app's function. `scanners` is the value of `--scanners`, or empty for the default scanners.
+#[track_caller]
+pub fn check(files: &str, scanners: &str, expected: &[&str]) {
+    let mut args = vec!["fsrt"];
+    if !scanners.is_empty() {
+        args.extend(["--scanners", scanners]);
+    }
+    let project = MockForgeProject::files_from_string(files);
+    let report = scan_directory_test_with_args(project, Args::parse_from(args));
+    assert!(!report.has_errors(), "{report:#?}");
+    let mut found: Vec<_> = report.into_vulns().iter().map(finding).collect();
+    found.sort();
+    assert_eq!(found, expected, "{report:#?}");
 }
