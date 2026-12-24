@@ -139,14 +139,14 @@ secret read whole has no tracked properties, so `omit(secret, ['password'])` is
 still reported. `lodash/fp`, `require('lodash')` and other libraries' `omit`
 propagate like any other unresolved call.
 
-The shared engine in `crates/forge_analyzer/src/taint.rs` propagates taint for a
+The shared engine in `crates/forge_engine/src/taint.rs` propagates taint for a
 scanner's `TaintPolicy`: its sources, property reads (`property_taint`, and
 `tracks_fields` for written properties), sanitizing methods (`method_taint`) and
 sink predicate (`is_violation`). A runner selects `TaintDataflow<MyPolicy>`,
 passes its configured policy from `Runner::dataflow`, and can reuse
 `visit_taint_call` for interprocedural traversal. Both this scanner and the
 existing prototype-pollution checker use that engine, as does the SQL-injection
-scanner (`crates/forge_analyzer/src/sql_injection.rs`), which also uses the
+scanner (`crates/forge_sql_injection/src/sql_injection.rs`), which also uses the
 policy's entry-argument, block-entry, unary, receiver-write and located-sink
 hooks; the defaults propagate
 taint conservatively. The predicate sees values before each instruction; only
