@@ -13,11 +13,12 @@
 //! lodash's `omit`, `pick` and `get` with literal paths select properties instead.
 
 use std::{
-    collections::{BTreeMap, BTreeSet, VecDeque},
+    collections::VecDeque,
     ops::{Bound, ControlFlow},
     rc::Rc,
 };
 
+use forge_utils::{SortedMap, SortedSet};
 use itertools::Itertools;
 use smallvec::SmallVec;
 use swc_core::ecma::atoms::Atom;
@@ -472,12 +473,12 @@ struct ContextId(usize);
 const MAX_CONTEXTS: usize = 8;
 const OVERFLOW: ContextId = ContextId(MAX_CONTEXTS + 1);
 
-type CallInput<F> = (Vec<TrackedValue<F>>, BTreeMap<DefId, TrackedValue<F>>);
+type CallInput<F> = (Vec<TrackedValue<F>>, SortedMap<DefId, TrackedValue<F>>);
 
 #[derive(Default)]
 struct Queue {
     pending: VecDeque<(DefId, ContextId, BasicBlockId)>,
-    queued: BTreeSet<(DefId, ContextId, BasicBlockId)>,
+    queued: SortedSet<(DefId, ContextId, BasicBlockId)>,
 }
 
 impl Queue {
@@ -525,27 +526,27 @@ fn fields_under<F: FlowFacts>(source: &FieldMap<F>, prefix: &[Atom]) -> Option<F
 }
 
 struct Bindings {
-    aliases: BTreeMap<DefId, SmallVec<[VarId; 2]>>,
+    aliases: SortedMap<DefId, SmallVec<[VarId; 2]>>,
     args: Vec<VarId>,
     /// The location of each temporary's only whole assignment, so literal
     /// arguments such as `-4` can be read back out of the IR.
-    temps: BTreeMap<VarId, Option<Location>>,
+    temps: SortedMap<VarId, Option<Location>>,
     /// Array literals of strings, such as `['token']`, which lower to index
     /// writes like `%a["0"] = "token"` to a fresh local that is never assigned
     /// whole. `None` once any other write is seen.
-    strings: BTreeMap<VarId, Option<SmallVec<[Atom; 2]>>>,
+    strings: SortedMap<VarId, Option<SmallVec<[Atom; 2]>>>,
 }
 
 impl Bindings {
     fn new(body: &Body) -> Self {
-        let mut aliases = BTreeMap::<_, SmallVec<_>>::new();
+        let mut aliases = SortedMap::<_, SmallVec<_>>::new();
         for (id, kind) in body.vars.iter_enumerated() {
             if let Some(binding) = variable_def(kind) {
                 aliases.entry(binding).or_default().push(id);
             }
         }
-        let mut temps = BTreeMap::new();
-        let mut strings = BTreeMap::<_, Option<SmallVec<_>>>::new();
+        let mut temps = SortedMap::new();
+        let mut strings = SortedMap::<_, Option<SmallVec<_>>>::new();
         for (bb, block) in body.iter_blocks_enumerated() {
             for (idx, inst) in block.iter().enumerate() {
                 let Inst::Assign(var, rvalue) = inst else {
@@ -648,8 +649,8 @@ impl Bindings {
         &self,
         env: &Environment,
         def: DefId,
-        functions: &BTreeSet<DefId>,
-        mut captures: BTreeMap<DefId, TrackedValue<F>>,
+        functions: &SortedSet<DefId>,
+        mut captures: SortedMap<DefId, TrackedValue<F>>,
     ) -> FlowState<F> {
         // Recursive calls get fresh locals; only outer bindings are inherited.
         captures.retain(|binding, _| env.binding_owner(*binding) != Some(def));
@@ -693,9 +694,9 @@ impl Bindings {
     fn captures_at_call<F: FlowFacts>(
         &self,
         state: &FlowState<F>,
-        captured: &BTreeSet<DefId>,
-    ) -> BTreeMap<DefId, TrackedValue<F>> {
-        let mut captures = BTreeMap::new();
+        captured: &SortedSet<DefId>,
+    ) -> SortedMap<DefId, TrackedValue<F>> {
+        let mut captures = SortedMap::new();
         for &binding in captured {
             let value = self
                 .aliases
@@ -1299,22 +1300,22 @@ impl<P: TaintPolicy> TaintDataflow<P> {
 struct Program<'a, P: TaintPolicy> {
     dataflow: &'a TaintDataflow<P>,
     env: &'a Environment,
-    bindings: BTreeMap<DefId, Bindings>,
+    bindings: SortedMap<DefId, Bindings>,
     /// Bindings read by a function other than the one that owns them.
-    captured: BTreeSet<DefId>,
+    captured: SortedSet<DefId>,
     /// Function bindings never written anything but their declaration, so
     /// their value is always clean and never needs to be captured.
-    functions: BTreeSet<DefId>,
+    functions: SortedSet<DefId>,
     /// The outer bindings each function and its callees read.
-    capture_needs: BTreeMap<DefId, BTreeSet<DefId>>,
-    global_bodies: BTreeSet<DefId>,
+    capture_needs: SortedMap<DefId, SortedSet<DefId>>,
+    global_bodies: SortedSet<DefId>,
     /// Module initializers first, then the entrypoint and any uncalled functions.
     roots: Vec<DefId>,
     entry: DefId,
     /// Whether the entrypoint's first argument is a resolver request source.
     tainted_request: bool,
     /// The policy's value for each entrypoint argument, by argument binding.
-    seeds: BTreeMap<DefId, TrackedValue<P::Facts>>,
+    seeds: SortedMap<DefId, TrackedValue<P::Facts>>,
 }
 
 impl<'a, P: TaintPolicy> Program<'a, P> {
@@ -1326,13 +1327,13 @@ impl<'a, P: TaintPolicy> Program<'a, P> {
         call_uncalled: bool,
         (contract, category): (InvocationContract, InputCategory),
     ) -> Self {
-        let bindings: BTreeMap<_, _> = env
+        let bindings: SortedMap<_, _> = env
             .bodies()
             .filter_map(|body| body.owner().map(|def| (def, Bindings::new(body))))
             .collect();
         // A declaration such as `const f = () => {}` lowers to a write of
         // `undefined`; any other write may store data in the binding.
-        let mut written = BTreeSet::new();
+        let mut written = SortedSet::new();
         for body in env.bodies() {
             for (_, block) in body.iter_blocks_enumerated() {
                 for inst in block.iter() {
@@ -1347,7 +1348,7 @@ impl<'a, P: TaintPolicy> Program<'a, P> {
                 }
             }
         }
-        let functions: BTreeSet<_> = bindings
+        let functions: SortedSet<_> = bindings
             .values()
             .flat_map(|layout| layout.aliases.keys().copied())
             .filter(|&binding| {
@@ -1367,7 +1368,7 @@ impl<'a, P: TaintPolicy> Program<'a, P> {
             !functions.contains(&binding)
                 && env.binding_owner(binding).is_some_and(|owner| owner != def)
         };
-        let captured: BTreeSet<_> = bindings
+        let captured: SortedSet<_> = bindings
             .iter()
             .flat_map(|(&def, bindings)| {
                 bindings
@@ -1380,7 +1381,7 @@ impl<'a, P: TaintPolicy> Program<'a, P> {
         // A helper needs only its own free bindings and those used by its
         // callees. Passing the entire caller environment creates spurious
         // contexts and quadratic copying in functions with many helpers.
-        let mut capture_needs: BTreeMap<_, BTreeSet<_>> = bindings
+        let mut capture_needs: SortedMap<_, SortedSet<_>> = bindings
             .iter()
             .map(|(&def, layout)| {
                 (
@@ -1394,7 +1395,7 @@ impl<'a, P: TaintPolicy> Program<'a, P> {
                 )
             })
             .collect();
-        let mut dependents = BTreeMap::<_, BTreeSet<_>>::new();
+        let mut dependents = SortedMap::<_, SortedSet<_>>::new();
         for &def in bindings.keys() {
             let body = env.def_ref(def).expect_body();
             for (_, block) in body.iter_blocks_enumerated() {
@@ -1468,7 +1469,7 @@ impl<'a, P: TaintPolicy> Program<'a, P> {
     fn root_frame(
         &self,
         def: DefId,
-        globals: &BTreeMap<DefId, TrackedValue<P::Facts>>,
+        globals: &SortedMap<DefId, TrackedValue<P::Facts>>,
     ) -> FlowState<P::Facts> {
         let captures = globals
             .iter()
@@ -1500,43 +1501,43 @@ impl<'a, P: TaintPolicy> Program<'a, P> {
 /// yet in its context is suspended at that call until one is discovered.
 struct Solver<'a, P: TaintPolicy> {
     program: &'a Program<'a, P>,
-    inputs: BTreeMap<BlockKey, FlowState<P::Facts>>,
+    inputs: SortedMap<BlockKey, FlowState<P::Facts>>,
     /// Absence means no returning execution has been discovered, not clean.
-    returns: BTreeMap<CallContext, TrackedValue<P::Facts>>,
+    returns: SortedMap<CallContext, TrackedValue<P::Facts>>,
     /// The entry inputs of each function's precise contexts, in id order.
-    contexts: BTreeMap<DefId, Vec<CallInput<P::Facts>>>,
-    overflowed: BTreeSet<DefId>,
+    contexts: SortedMap<DefId, Vec<CallInput<P::Facts>>>,
+    overflowed: SortedSet<DefId>,
     /// The context each call site last entered, and the sites entering each
     /// context, so a site can grow a precise context that only it uses.
-    site_contexts: BTreeMap<CallSite, CallContext>,
-    users: BTreeMap<CallContext, BTreeSet<CallSite>>,
-    findings: BTreeMap<BlockKey, BTreeSet<Location>>,
+    site_contexts: SortedMap<CallSite, CallContext>,
+    users: SortedMap<CallContext, SortedSet<CallSite>>,
+    findings: SortedMap<BlockKey, SortedSet<Location>>,
     /// The context each call in a block last entered.
-    edges: BTreeMap<BlockKey, BTreeMap<Location, CallContext>>,
-    callers: BTreeMap<CallContext, BTreeSet<BlockKey>>,
-    globals: BTreeMap<DefId, TrackedValue<P::Facts>>,
+    edges: SortedMap<BlockKey, SortedMap<Location, CallContext>>,
+    callers: SortedMap<CallContext, SortedSet<BlockKey>>,
+    globals: SortedMap<DefId, TrackedValue<P::Facts>>,
     queue: Queue,
     /// One checkpoint per blocked block: the index of the call it waits on
     /// and the state just before it.
-    suspended: BTreeMap<BlockKey, (usize, FlowState<P::Facts>)>,
+    suspended: SortedMap<BlockKey, (usize, FlowState<P::Facts>)>,
 }
 
 impl<'a, P: TaintPolicy> Solver<'a, P> {
     fn new(program: &'a Program<'a, P>) -> Self {
         Self {
             program,
-            inputs: BTreeMap::new(),
-            returns: BTreeMap::new(),
-            contexts: BTreeMap::new(),
-            overflowed: BTreeSet::new(),
-            site_contexts: BTreeMap::new(),
-            users: BTreeMap::new(),
-            findings: BTreeMap::new(),
-            edges: BTreeMap::new(),
-            callers: BTreeMap::new(),
-            globals: BTreeMap::new(),
+            inputs: SortedMap::new(),
+            returns: SortedMap::new(),
+            contexts: SortedMap::new(),
+            overflowed: SortedSet::new(),
+            site_contexts: SortedMap::new(),
+            users: SortedMap::new(),
+            findings: SortedMap::new(),
+            edges: SortedMap::new(),
+            callers: SortedMap::new(),
+            globals: SortedMap::new(),
             queue: Queue::default(),
-            suspended: BTreeMap::new(),
+            suspended: SortedMap::new(),
         }
     }
 
@@ -1598,10 +1599,10 @@ impl<'a, P: TaintPolicy> Solver<'a, P> {
         let previous_findings = self.findings.remove(&key).unwrap_or_default();
         // A resumed block keeps what it recorded before the call it waited on.
         let (mut block_edges, mut block_findings, previous_targets) = if resume.is_some() {
-            (previous_edges, previous_findings, BTreeSet::new())
+            (previous_edges, previous_findings, SortedSet::new())
         } else {
             let targets = previous_edges.values().copied().collect();
-            (BTreeMap::new(), BTreeSet::new(), targets)
+            (SortedMap::new(), SortedSet::new(), targets)
         };
         let fresh = resume.is_none();
         let (start, mut frame) = resume.unwrap_or_else(|| (0, self.inputs[&key].clone()));
@@ -1665,7 +1666,7 @@ impl<'a, P: TaintPolicy> Solver<'a, P> {
             self.findings.insert(key, block_findings);
         }
         if !previous_targets.is_empty() {
-            let targets: BTreeSet<_> = block_edges.values().copied().collect();
+            let targets: SortedSet<_> = block_edges.values().copied().collect();
             for target in previous_targets.difference(&targets) {
                 if let Some(dependents) = self.callers.get_mut(target) {
                     dependents.remove(&key);
@@ -1892,14 +1893,14 @@ impl<'a, P: TaintPolicy> Solver<'a, P> {
     /// contexts the final call edges reach from a root. Evidence from
     /// preliminary invocations must not survive after their callers move on.
     fn finish<'cx, C: Runner<'cx, State = Vec<Taint>>>(self, interp: &mut Interp<'cx, C>) {
-        let mut adjacency = BTreeMap::<_, BTreeSet<_>>::new();
+        let mut adjacency = SortedMap::<_, SortedSet<_>>::new();
         for ((def, ctx, _), calls) in self.edges {
             adjacency
                 .entry((def, ctx))
                 .or_default()
                 .extend(calls.into_values());
         }
-        let mut live = BTreeSet::new();
+        let mut live = SortedSet::new();
         let mut pending: VecDeque<_> = self
             .program
             .roots
@@ -1921,7 +1922,7 @@ impl<'a, P: TaintPolicy> Solver<'a, P> {
             .collect();
         // The legacy reporting traversal uses a context-erased compatibility
         // view. Sink decisions have already been made on precise local states.
-        let mut blocks = BTreeMap::<(DefId, BasicBlockId), Vec<Taint>>::new();
+        let mut blocks = SortedMap::<(DefId, BasicBlockId), Vec<Taint>>::new();
         for ((def, ctx, bb), frame) in self.inputs {
             if live.contains(&(def, ctx)) {
                 let values = frame
@@ -1933,7 +1934,7 @@ impl<'a, P: TaintPolicy> Solver<'a, P> {
             }
         }
         interp.set_block_states(blocks);
-        let mut summaries = BTreeMap::<DefId, Vec<Taint>>::new();
+        let mut summaries = SortedMap::<DefId, Vec<Taint>>::new();
         for ((def, ctx), value) in self.returns {
             if live.contains(&(def, ctx)) {
                 summaries

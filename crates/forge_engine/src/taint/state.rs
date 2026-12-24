@@ -1,11 +1,13 @@
-use std::{collections::BTreeMap, rc::Rc};
+use std::rc::Rc;
+
+use forge_utils::SortedMap;
 
 use swc_core::ecma::atoms::Atom;
 
 use super::{FieldPath, FlowFacts, FlowValue};
 use crate::{definitions::DefId, interp::JoinSemiLattice, ir::VarId};
 
-pub(crate) type FieldMap<F> = BTreeMap<FieldPath, FlowValue<F>>;
+pub(crate) type FieldMap<F> = SortedMap<FieldPath, FlowValue<F>>;
 pub(crate) type Fields<F> = Rc<FieldMap<F>>;
 
 /// Root describes the value before tracked field writes. Whole-value reads
@@ -56,7 +58,7 @@ impl<F: FlowFacts> Default for TrackedValue<F> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FlowState<F> {
     pub(crate) vars: Rc<Vec<TrackedValue<F>>>,
-    pub(crate) captures: BTreeMap<DefId, TrackedValue<F>>,
+    pub(crate) captures: SortedMap<DefId, TrackedValue<F>>,
     pub(crate) reachable: bool,
 }
 
@@ -64,7 +66,7 @@ impl<F: FlowFacts> Default for FlowState<F> {
     fn default() -> Self {
         Self {
             vars: Rc::default(),
-            captures: BTreeMap::new(),
+            captures: SortedMap::new(),
             reachable: false,
         }
     }

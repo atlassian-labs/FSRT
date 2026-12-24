@@ -3,6 +3,9 @@
 
 use std::{fmt::Debug, hash::BuildHasherDefault};
 
+mod sorted;
+pub use sorted::{SortedMap, SortedSet};
+
 use indexmap::{IndexMap, IndexSet};
 use rustc_hash::FxHasher;
 

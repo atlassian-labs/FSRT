@@ -1,7 +1,7 @@
 use std::{
     borrow::BorrowMut,
     cell::{Cell, RefCell, RefMut},
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::HashMap,
     fmt::{self, Display},
     hash::Hash,
     iter,
@@ -12,7 +12,7 @@ use std::{
 
 use forge_permission_resolver::permissions_resolver::PermissionHashMap;
 use forge_permission_resolver::permissions_resolver_compass::CompassPermissionResolver;
-use forge_utils::{FxHashMap, FxHashSet};
+use forge_utils::{FxHashMap, FxHashSet, SortedMap, SortedSet};
 use itertools::Itertools;
 use regex::Regex;
 use smallvec::SmallVec;
@@ -35,7 +35,7 @@ use crate::{
 
 pub mod factory;
 
-pub type DefinitionAnalysisMapProjection = BTreeMap<(DefId, VarId, ProjectionVec), Value>;
+pub type DefinitionAnalysisMapProjection = SortedMap<(DefId, VarId, ProjectionVec), Value>;
 
 pub type DefinitionAnalysisMap = FxHashMap<(DefId, VarId), Value>;
 
@@ -504,8 +504,8 @@ pub struct Interp<'cx, C: Runner<'cx>> {
     pub entry: EntryPoint,
     func_state: RefCell<FxHashMap<DefId, C::State>>,
     pub curr_body: Cell<Option<&'cx Body>>,
-    states: RefCell<BTreeMap<(DefId, BasicBlockId), C::State>>,
-    pub instruction_findings: BTreeSet<(DefId, Location)>,
+    states: RefCell<SortedMap<(DefId, BasicBlockId), C::State>>,
+    pub instruction_findings: SortedSet<(DefId, Location)>,
     dataflow_visited: FxHashSet<DefId>,
     checker_visited: RefCell<FxHashSet<DefId>>,
     callstack: RefCell<Vec<Frame>>,
@@ -536,14 +536,14 @@ pub struct ValueManager {
     pub expecting_value: RefCell<FxHashMap<DefId, PendingArguments>>,
     pub expected_return_values: HashMap<DefId, (DefId, VarId)>,
     expecting_captures: FxHashMap<DefId, (DefId, Location)>,
-    import_call_sites: FxHashMap<(DefId, DefId), BTreeSet<Location>>,
+    import_call_sites: FxHashMap<(DefId, DefId), SortedSet<Location>>,
     // Imported objects occupy value-manager-only slots after a body's IR variables.
     // Keep the originating body/slot for analyses that inspect unresolved values' IR.
     imported_vars: FxHashMap<(DefId, DefId, VarId), VarId>,
     value_origins: FxHashMap<(DefId, VarId), (DefId, VarId)>,
     // Properties can be overwritten without rebinding their containing object.
     // Keep branch alternatives when inspecting unresolved property values.
-    projection_origins: BTreeMap<(DefId, VarId, ProjectionVec), BTreeSet<(DefId, Location)>>,
+    projection_origins: SortedMap<(DefId, VarId, ProjectionVec), SortedSet<(DefId, Location)>>,
     projection_values: FxHashMap<(DefId, Location), Value>,
     next_imported_var: FxHashMap<DefId, u32>,
     changed: bool,
@@ -639,7 +639,7 @@ impl ValueManager {
 struct CallGraph {
     called_from: FxHashMap<DefId, Vec<(DefId, Location)>>,
     // (Caller, Callee) -> Location
-    callgraph: BTreeMap<(DefId, DefId), Location>,
+    callgraph: SortedMap<(DefId, DefId), Location>,
 }
 
 impl CallGraph {
@@ -721,8 +721,8 @@ impl<'cx, C: Runner<'cx>> Interp<'cx, C> {
             return_value_alt: HashMap::default(),
             func_state: RefCell::new(FxHashMap::default()),
             curr_body: Cell::new(None),
-            states: RefCell::new(BTreeMap::new()),
-            instruction_findings: BTreeSet::new(),
+            states: RefCell::new(SortedMap::new()),
+            instruction_findings: SortedSet::new(),
             dataflow_visited: FxHashSet::default(),
             checker_visited: RefCell::new(FxHashSet::default()),
             callstack: RefCell::new(Vec::new()),
@@ -735,7 +735,7 @@ impl<'cx, C: Runner<'cx>> Interp<'cx, C> {
                 import_call_sites: FxHashMap::default(),
                 imported_vars: FxHashMap::default(),
                 value_origins: FxHashMap::default(),
-                projection_origins: BTreeMap::default(),
+                projection_origins: SortedMap::default(),
                 projection_values: FxHashMap::default(),
                 next_imported_var: FxHashMap::default(),
                 expecting_value: RefCell::new(FxHashMap::default()),
@@ -1190,7 +1190,7 @@ impl<'cx, C: Runner<'cx>> Interp<'cx, C> {
         self.instruction_findings.contains(&(def, loc))
     }
 
-    pub fn set_block_states(&self, states: BTreeMap<(DefId, BasicBlockId), C::State>) {
+    pub fn set_block_states(&self, states: SortedMap<(DefId, BasicBlockId), C::State>) {
         *self.states.borrow_mut() = states;
     }
 
@@ -1524,7 +1524,7 @@ impl<'cx, C: Runner<'cx>> Interp<'cx, C> {
         var: VarId,
         projections: ProjectionVec,
         at: Option<Location>,
-    ) -> Option<BTreeSet<(DefId, Location)>> {
+    ) -> Option<SortedSet<(DefId, Location)>> {
         let (var, projections) = self.get_farthest_obj(def, var, projections)?;
         let origins = self
             .value_manager
@@ -1540,7 +1540,7 @@ impl<'cx, C: Runner<'cx>> Interp<'cx, C> {
                 .collect(),
         };
         let mut visited = FxHashSet::default();
-        let mut reaching = BTreeSet::new();
+        let mut reaching = SortedSet::new();
         while let Some(loc) = pending.pop() {
             if !visited.insert(loc) {
                 continue;
