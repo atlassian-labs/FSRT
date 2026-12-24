@@ -19,7 +19,7 @@ Run commands from the repository root with a Rust toolchain supporting edition 2
 - `cargo run -p fsrt -- --help`: inspect CLI options.
 - `cargo run -p fsrt -- --dump-ir=<function>`: inspect the IR of a function. Use `name` for `resolver.define("name", async () =>)`, This arbitrarily picks the first one in the event of colliding names.
 - `cargo run -p fsrt -- ./test-apps/jira-damn-vulnerable-forge-app`: scan a sample app.
-- `cargo nextest run --workspace`: run the suite used by CI.
+- `cargo nextest run --workspace --features fsrt/remote`: run the suite used by CI. The `remote` subcommands are behind that feature.
 - `cargo fmt --all -- --check`: check formatting; use `cargo fmt --all` to apply it.
 - `cargo clippy --workspace`: run CI's lint checks.
 

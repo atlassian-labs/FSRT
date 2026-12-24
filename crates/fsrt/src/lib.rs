@@ -1,5 +1,6 @@
 #![allow(clippy::type_complexity)]
 
+#[cfg(feature = "remote")]
 mod commands;
 mod forge_project;
 mod imports;
@@ -32,10 +33,9 @@ use forge_analyzer::{
     sql_injection::SqlInjectionChecker,
 };
 
-use crate::{
-    commands::Command,
-    forge_project::{ForgeProjectFromDir, ForgeProjectTrait, find_manifest_path},
-};
+#[cfg(feature = "remote")]
+use crate::commands::Command;
+use crate::forge_project::{ForgeProjectFromDir, ForgeProjectTrait, find_manifest_path};
 use forge_loader::manifest::{self, Entrypoint};
 use walkdir::WalkDir;
 
@@ -164,6 +164,7 @@ pub struct Args {
     dirs: Vec<PathBuf>,
 
     /// Run a subcommand instead of the default scan.
+    #[cfg(feature = "remote")]
     #[command(subcommand)]
     command: Option<Command>,
 
@@ -710,11 +711,15 @@ fn select_env_filter(configured: Option<EnvFilter>, diagnostics_requested: bool)
 pub fn main() -> Result<()> {
     let args = argfile::expand_args(argfile::parse_fromfile, argfile::PREFIX)?;
     let mut args = Args::parse_from(args);
-    let diagnostics_requested = args.verbose
-        || args
+    #[cfg_attr(not(feature = "remote"), expect(unused_mut))]
+    let mut diagnostics_requested = args.verbose;
+    #[cfg(feature = "remote")]
+    {
+        diagnostics_requested |= args
             .command
             .as_ref()
             .is_some_and(Command::diagnostic_logging_requested);
+    }
     let env_filter = select_env_filter(
         EnvFilter::try_from_env("FORGE_LOG").ok(),
         diagnostics_requested,
@@ -724,6 +729,7 @@ pub fn main() -> Result<()> {
         .with(env_filter)
         .init();
 
+    #[cfg(feature = "remote")]
     if let Some(command) = &args.command {
         if let Err(err) = command.run() {
             eprintln!("error: {err}");

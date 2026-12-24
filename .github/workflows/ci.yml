@@ -15,7 +15,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@0267444136ce4919088f5eae0461f736f21356de
-      - run: cargo test --workspace
+      - run: cargo test --workspace --features fsrt/remote
   format:
     name: Rustfmt
     runs-on: ubuntu-latest
@@ -39,4 +39,4 @@ jobs:
         with:
           components: clippy
       - name: run clippy
-        run: cargo clippy --workspace
+        run: cargo clippy --workspace --features fsrt/remote
