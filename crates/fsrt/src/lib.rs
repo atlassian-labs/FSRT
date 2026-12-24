@@ -1,8 +1,5 @@
 #![allow(clippy::type_complexity)]
 
-#[cfg(test)]
-mod test;
-
 use forge_permission_resolver::{permissions_cache::CacheConfig, permissions_resolver::PermMap};
 use std::{collections::HashSet, fmt, fs, path::PathBuf};
 

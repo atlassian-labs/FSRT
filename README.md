@@ -273,12 +273,6 @@ until then you can test `fsrt` by manually invoking:
 fsrt ./test-apps/jira-damn-vulnerable-forge-app
 ```
 
-Testing with a GraphQl Schema:
-
-```sh
-cargo test --features graphql_schema
-```
-
 ## Contributions
 
 Contributions to FSRT are welcome! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for details.

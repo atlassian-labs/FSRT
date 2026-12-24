@@ -160,7 +160,7 @@ fn unparseable_file_outside_src_is_skipped_but_one_in_src_still_fails() {
     project.add_file("src/broken.js", "const = ;");
     let mut args = Args::parse_from(["fsrt", "--scanners", "authorization"]);
     assert!(
-        scan_directory(PathBuf::new(), &mut args, &project, &[]).is_err(),
+        fsrt::scan_directory(PathBuf::new(), &mut args, &project, &[]).is_err(),
         "a file in src/ that does not parse still fails the scan"
     );
 }

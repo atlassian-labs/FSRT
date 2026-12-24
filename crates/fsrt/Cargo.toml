@@ -8,8 +8,16 @@ license.workspace = true
 [lints]
 workspace = true
 
+# All tests are in the `e2e` target.
+[lib]
+test = false
+doctest = false
+
+[[bin]]
+name = "fsrt"
+test = false
+
 [features]
-graphql_schema = []
 # The `remote` subcommands, which interact with deployed Forge apps, opt in.
 remote = ["fsrt_cli/remote"]
 # Browser-based session-cookie login, opt in.
