@@ -9,22 +9,10 @@ mod test;
 
 use clap::{Parser, ValueEnum, ValueHint};
 use forge_permission_resolver::{permissions_cache::CacheConfig, permissions_resolver::PermMap};
-use glob::glob;
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
-    env, fmt, fs,
+    collections::HashSet,
+    fmt, fs,
     path::{Path, PathBuf},
-};
-
-use graphql_parser::{
-    query::{Mutation, Query, SelectionSet},
-    schema::{EnumType, EnumValue, ObjectType},
-};
-
-use graphql_parser::{
-    parse_schema,
-    query::{self, Definition, Field, OperationDefinition, Selection, Type, parse_query},
-    schema::{ObjectTypeExtension, TypeDefinition, TypeExtension},
 };
 
 use tracing::{debug, warn};
@@ -39,7 +27,7 @@ use forge_analyzer::{
         PermissionVuln, SecretChecker, SecretLoggingChecker, SecretSuffixes, SecretType,
     },
     ctx::ModId,
-    definitions::{Const, DefId, PackageData, Value},
+    definitions::{DefId, PackageData},
     reporter::{CoverageNote, Report, Reporter},
     sql_injection::SqlInjectionChecker,
 };
@@ -140,7 +128,9 @@ pub struct Args {
     #[arg(short, long)]
     out: Option<PathBuf>,
 
+    /// Accepted for compatibility; no scanner uses a GraphQL schema.
     #[arg(long)]
+    #[allow(dead_code)]
     graphql_schema_path: Option<PathBuf>,
 
     /// If true, disable cached permissions and re-download and reparse Swagger files.
@@ -241,211 +231,6 @@ fn contains_transpiled_async(source: &str) -> bool {
     TRANSPILED_ASYNC_MARKERS
         .iter()
         .any(|marker| source.contains(marker))
-}
-
-struct PermissionsAndNextSelection<'a, 'b> {
-    permission_vec: Vec<&'a str>,
-    next_selection: NextSelection<'a, 'b>,
-}
-
-struct NextSelection<'a, 'b> {
-    selection_set: &'b SelectionSet<'b, &'b str>,
-    next_type: &'a str,
-}
-
-fn parse_grapqhql_schema<'a: 'b, 'b>(
-    schema_doc: &'a [graphql_parser::schema::Definition<'a, &'a str>],
-    query_doc: &'b [graphql_parser::query::Definition<'b, &'b str>],
-) -> Vec<&'a str> {
-    let mut permission_list = vec![];
-
-    // dequeue of (parsed_query_selection: SelectionSet, schema_type_field: Field)
-    let mut deq = VecDeque::from([]);
-
-    let fragments: HashMap<&str, &Vec<graphql_parser::query::Selection<'_, &str>>> = query_doc
-        .iter()
-        .filter_map(|def| match def {
-            Definition::Fragment(fragment) => {
-                Some((fragment.name, fragment.selection_set.items.as_ref()))
-            }
-            _ => None,
-        })
-        .collect();
-
-    query_doc.iter().for_each(|def| match def {
-        Definition::Operation(OperationDefinition::Mutation(Mutation {
-            selection_set, ..
-        }))
-        | Definition::Operation(OperationDefinition::Query(Query { selection_set, .. })) => deq
-            .extend(selection_set.items.iter().filter_map(|item| {
-                let definition =
-                    if let Definition::Operation(OperationDefinition::Mutation(_)) = def {
-                        "Mutation"
-                    } else if let Definition::Operation(OperationDefinition::Query(_)) = def {
-                        "Query"
-                    } else {
-                        "Unkown"
-                    };
-
-                if let Selection::Field(field) = &item
-                    && let Some(PermissionsAndNextSelection { next_selection, .. }) =
-                        get_permissions_and_next_selection(field, schema_doc, definition)
-                {
-                    return Some(next_selection);
-                };
-                None
-            })),
-        _ => {}
-    });
-
-    while let Some(NextSelection {
-        next_type: schema_field,
-        selection_set: query_set,
-    }) = deq.pop_front()
-    {
-        deq.extend(
-            query_set
-                .items
-                .iter()
-                .filter_map(|item| {
-                    if let Selection::Field(field) = &item {
-                        if let Some(PermissionsAndNextSelection {
-                            permission_vec,
-                            next_selection,
-                        }) = get_permissions_and_next_selection(field, schema_doc, schema_field)
-                        {
-                            permission_list.extend(permission_vec);
-                            return Some(vec![next_selection]);
-                        };
-                    } else if let Selection::FragmentSpread(fragment_spread) = item {
-                        // check to see if the fragment spread resolves as fragmemnt
-                        if let Some(set) = fragments.get(&fragment_spread.fragment_name) {
-                            return Some(
-                                set.iter()
-                                    .filter_map(|selection| {
-                                        if let Selection::Field(field) = selection
-                                            && let Some(PermissionsAndNextSelection {
-                                                permission_vec,
-                                                next_selection,
-                                            }) = get_permissions_and_next_selection(
-                                                field,
-                                                schema_doc,
-                                                schema_field,
-                                            )
-                                        {
-                                            permission_list.extend(permission_vec);
-                                            return Some(next_selection);
-                                        };
-                                        None
-                                    })
-                                    .collect(),
-                            );
-                        }
-                    }
-
-                    None
-                })
-                .flatten(),
-        )
-    }
-
-    permission_list
-}
-
-fn get_permissions_and_next_selection<'a, 'b>(
-    field: &'b Field<'b, &'b str>,
-    schema_doc: &'a [graphql_parser::schema::Definition<'a, &'a str>],
-    schema_field: &'b str,
-) -> Option<PermissionsAndNextSelection<'a, 'b>> {
-    let field_type = get_type_or_typex_with_name(schema_doc, schema_field)
-        .find(|sub_field| sub_field.name == field.name);
-
-    if let Some(field_type) = field_type
-        && let Type::NamedType(name) = &&field_type.field_type
-    {
-        return Some(PermissionsAndNextSelection {
-            permission_vec: get_field_directives(field_type),
-            next_selection: NextSelection {
-                selection_set: &field.selection_set,
-                next_type: name,
-            },
-        });
-    }
-    None
-}
-
-fn get_type_or_typex_with_name<'a, 'b>(
-    definitions: &'a [graphql_parser::schema::Definition<'a, &'a str>],
-    search_name: &'b str,
-) -> impl Iterator<Item = &'a graphql_parser::schema::Field<'a, &'a str>> + use<'a, 'b> {
-    definitions
-        .iter()
-        .filter_map(move |def| match def {
-            graphql_parser::schema::Definition::TypeDefinition(TypeDefinition::Object(
-                ObjectType { name, fields, .. },
-            ))
-            | graphql_parser::schema::Definition::TypeExtension(TypeExtension::Object(
-                ObjectTypeExtension { name, fields, .. },
-            )) => {
-                if name == &search_name {
-                    return Some(fields);
-                }
-                None
-            }
-            _ => None,
-        })
-        .flatten()
-}
-
-fn get_field_directives<'a>(field: &'a graphql_parser::schema::Field<'_, &'a str>) -> Vec<&'a str> {
-    let mut perm_vec = vec![];
-    field.directives.iter().for_each(|directive| {
-        if directive.name == "scopes" {
-            directive.arguments.iter().for_each(|arg| {
-                if arg.0 == "required"
-                    && let query::Value::List(val) = &arg.1
-                {
-                    val.iter().for_each(|val| {
-                        if let query::Value::Enum(en) = val {
-                            perm_vec.push(*en);
-                        }
-                    });
-                }
-            });
-        }
-    });
-    perm_vec
-}
-
-fn check_graphql_and_perms<'a>(
-    val: &'a Value,
-    path: &'a graphql_parser::schema::Document<'a, &'a str>,
-) -> Vec<&'a str> {
-    let mut operations = vec![];
-
-    match val {
-        Value::Const(Const::Literal(s)) => {
-            if let std::result::Result::Ok(query_doc) = parse_query::<&str>(s) {
-                operations.extend(parse_grapqhql_schema(
-                    &path.definitions,
-                    &query_doc.definitions,
-                ));
-            }
-        }
-        Value::Phi(vals) => vals.iter().for_each(|val| match val {
-            Const::Literal(s) => {
-                if let std::result::Result::Ok(query_doc) = parse_query::<&str>(s) {
-                    operations.extend(parse_grapqhql_schema(
-                        &path.definitions,
-                        &query_doc.definitions,
-                    ));
-                }
-            }
-        }),
-        _ => {}
-    }
-
-    operations
 }
 
 fn is_js_file<P: AsRef<Path>>(path: P) -> bool {
@@ -897,109 +682,6 @@ pub(crate) fn scan_directory<'a>(
         return Ok(reporter.into_report());
     }
 
-    let path = if let Some(ref mut path) = opts.graphql_schema_path {
-        path
-    } else {
-        let mut path: PathBuf = env::var("XDG_CONFIG_HOME")
-            .unwrap_or(env::var("HOME").unwrap_or_default() + "/.config")
-            .into();
-
-        path.push("fsrt/graphql-central-schema");
-        &mut path.to_owned()
-    };
-
-    let mut scope_path = path.clone();
-
-    scope_path.push("schema/shared/agg-shared-scopes.nadel");
-
-    let scope_map = fs::read_to_string(&scope_path).unwrap_or_default();
-
-    let ast = parse_schema::<&str>(&scope_map).unwrap_or_default();
-
-    let mut scope_name_to_oauth = HashMap::new();
-
-    ast.definitions.iter().for_each(|val| {
-        if let graphql_parser::schema::Definition::TypeDefinition(TypeDefinition::Enum(
-            EnumType { values, .. },
-        )) = val
-        {
-            values.iter().for_each(
-                |EnumValue {
-                     directives, name, ..
-                 }| {
-                    if let Some(directive) = directives.first()
-                        && let graphql_parser::schema::Value::String(oauth_scope) = &directive
-                            .arguments
-                            .first()
-                            .expect("Should only be one directive")
-                            .1
-                    {
-                        scope_name_to_oauth.insert(*name, &**oauth_scope);
-                    }
-                },
-            )
-        }
-    });
-
-    path.push("schema/*/*.nadel");
-
-    let joined_schema = glob(path.to_str().unwrap_or_default())
-        .expect("Failed to read glob pattern")
-        .map(|path| fs::read_to_string(path.unwrap()).unwrap_or_default())
-        .collect::<Vec<String>>()
-        .join("\n");
-
-    // excess Forge storage scopes should not increase the severity of an AuthZ vuln
-    // let mut final_perms: HashSet<&str> = perm_interp
-    //     .permissions
-    //     .iter()
-    //     .map(|x| &**x)
-    //     .filter(|x| *x != "report:personal-data" && *x != "storage:app")
-    //     .collect();
-    let ast = parse_schema::<&str>(&joined_schema);
-
-    // Lack of coverage, since no apps use raw GraphQL currently.
-    if let Ok(doc) = ast
-        && let Some(interp) = &authz_interp
-    {
-        let mut used_graphql_perms: Vec<&str> = interp
-            .value_manager
-            .varid_to_value_with_proj
-            .values()
-            .flat_map(|val| check_graphql_and_perms(val, &doc))
-            .collect();
-
-        let graphql_perms_varid: Vec<&str> = interp
-            .value_manager
-            .varid_to_value
-            .values()
-            .flat_map(|val| check_graphql_and_perms(val, &doc))
-            .collect();
-
-        let graphql_perms_defid: Vec<&str> = interp
-            .value_manager
-            .defid_to_value
-            .values()
-            .flat_map(|val| check_graphql_and_perms(val, &doc))
-            .collect();
-
-        used_graphql_perms.extend_from_slice(&graphql_perms_defid);
-        used_graphql_perms.extend_from_slice(&graphql_perms_varid);
-
-        // let oauth_scopes: HashSet<&str> = used_graphql_perms
-        //     .iter()
-        //     .copied()
-        //     .filter_map(|val| {
-        //         if !scope_name_to_oauth.contains_key(&val) {
-        //             warn!("Scope is not contained in the scope definitions")
-        //         }
-        //
-        //         scope_name_to_oauth.get(&val).copied()
-        //     })
-        //     .collect();
-
-        //final_perms = &final_perms - &oauth_scopes;
-    }
     debug!("perms: {:?}", perm_map.unused_scopes());
     // let final_perms = final_perms
     //     .into_iter()

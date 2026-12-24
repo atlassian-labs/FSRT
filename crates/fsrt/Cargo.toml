@@ -32,8 +32,6 @@ tracing-subscriber.workspace = true
 tracing-tree.workspace = true
 tracing.workspace = true
 walkdir.workspace = true
-graphql-parser = "0.4.0"
-glob = "0.3.2"
 regex.workspace = true
 thirtyfour = { version = "0.37", optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"], optional = true }
