@@ -20,6 +20,5 @@ ureq = { workspace = true, features = ["charset"] }
 
 
 [dev-dependencies]
-pretty_assertions.workspace = true
 filetime = "0.2"
 tempfile = "3.2"
