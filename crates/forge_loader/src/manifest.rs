@@ -1174,7 +1174,7 @@ impl<'a> FunctionRef<'a> {
     pub fn try_resolve<P>(
         self,
         paths: &HashSet<P>,
-        working_dir: &P,
+        working_dir: &Path,
     ) -> Result<FunctionRef<'a, Resolved>, Error>
     where
         P: Borrow<Path> + Eq + Hash,
@@ -1182,7 +1182,7 @@ impl<'a> FunctionRef<'a> {
         Self::VALID_EXTS
             .iter()
             .find_map(|&ext| {
-                let path = working_dir.borrow().join(self.path.with_extension(ext));
+                let path = working_dir.join(self.path.with_extension(ext));
                 trace!(?path);
                 paths.contains(&path).then_some(FunctionRef {
                     func: self.func,

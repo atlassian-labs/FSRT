@@ -1,16 +1,10 @@
 #![allow(clippy::type_complexity)]
 
-mod forge_project;
-mod imports;
 #[cfg(test)]
 mod test;
 
 use forge_permission_resolver::{permissions_cache::CacheConfig, permissions_resolver::PermMap};
-use std::{
-    collections::HashSet,
-    fmt, fs,
-    path::{Path, PathBuf},
-};
+use std::{collections::HashSet, fmt, fs, path::PathBuf};
 
 use tracing::{debug, warn};
 
@@ -19,43 +13,23 @@ use forge_analyzer::{
         AuthHeaderChecker, AuthZChecker, AuthenticateChecker, ForgeRuntimeVersionPolicyChecker,
         PermissionChecker, PermissionVuln, SecretChecker, SecretType,
     },
-    ctx::ModId,
-    definitions::{DefId, PackageData},
+    definitions::PackageData,
     interp::factory::InterpreterFactory,
-    reporter::{CoverageNote, Report, Reporter},
+    reporter::{Report, Reporter},
 };
 
 use forge_code_execution::ArbitraryCodeExecutionChecker;
 use forge_secret_logging::{SecretLoggingChecker, SecretSuffixes};
 use forge_sql_injection::SqlInjectionChecker;
 
-use crate::forge_project::{ForgeProjectFromDir, ForgeProjectTrait};
-use forge_loader::{
-    find_manifest_path,
-    manifest::{self, Entrypoint},
+use forge_loader::{find_manifest_path, manifest};
+use forge_project::{
+    ForgeProjectFromDir, ForgeProjectTrait, contains_transpiled_async, load_project,
+    without_transpiled_async_outside_src,
 };
 pub use fsrt_cli::{Args, Scanner};
-use walkdir::WalkDir;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-
-#[allow(dead_code)]
-#[derive(Debug, Clone)]
-struct ResolvedEntryPoint<'a> {
-    function_key: &'a str,
-    handler: &'a str,
-    module_bindings: Vec<manifest::ModuleBinding<'a>>,
-    func_name: &'a str,
-    path: PathBuf,
-    module: ModId,
-    def_id: DefId,
-    invocation_def: DefId,
-    product_events: Vec<&'a str>,
-    scheduled: bool,
-    webtrigger: bool,
-    invokable: bool,
-    admin: bool,
-}
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
@@ -72,82 +46,6 @@ impl fmt::Display for Error {
             Error::UnableToReport => write!(f, "Could not report."),
         }
     }
-}
-
-fn contains_transpiled_async(source: &str) -> bool {
-    const TRANSPILED_ASYNC_MARKERS: [&str; 4] = [
-        "__awaiter",
-        "__generator",
-        "_asyncToGenerator",
-        "regeneratorRuntime",
-    ];
-
-    TRANSPILED_ASYNC_MARKERS
-        .iter()
-        .any(|marker| source.contains(marker))
-}
-
-fn is_js_file<P: AsRef<Path>>(path: P) -> bool {
-    path.as_ref()
-        .extension()
-        .is_some_and(|ext| ext == "jsx" || ext == "js" || ext == "tsx" || ext == "ts")
-}
-
-/// Deepest directory level scanned below `src/`.
-const MAX_SOURCE_DEPTH: usize = 5;
-
-/// Whether a walked entry is a source file the scan may read. A regular file with a JS/TS name
-/// is; so is a symlink whose fully resolved target is a regular file inside `app_root` (the
-/// module keeps the path of the link, which is the one the app imports). A directory named like
-/// a source file, a link to a directory, to a file outside the app, a broken link and a link
-/// loop are not. `app_root` is the canonical app directory; without it no link is followed.
-fn is_source_file(entry: &walkdir::DirEntry, app_root: Option<&Path>) -> bool {
-    if !is_js_file(entry.path()) {
-        return false;
-    }
-    let file_type = entry.file_type();
-    if file_type.is_file() {
-        return true;
-    }
-    file_type.is_symlink()
-        && app_root.is_some_and(|app_root| {
-            fs::canonicalize(entry.path())
-                .is_ok_and(|target| target.is_file() && target.starts_with(app_root))
-        })
-}
-
-fn collect_sourcefiles(app_dir: &Path, src_dir: &Path) -> impl Iterator<Item = PathBuf> {
-    let app_root = fs::canonicalize(app_dir).ok();
-    WalkDir::new(src_dir)
-        .min_depth(1)
-        .max_depth(MAX_SOURCE_DEPTH)
-        .into_iter()
-        .filter_map(move |e| {
-            let entry = e.ok()?;
-            is_source_file(&entry, app_root.as_deref()).then(|| entry.into_path())
-        })
-}
-
-/// Transpiled async in `src/` fails the scan. A file outside `src/` only gets left out: it is
-/// often build output (`dist/`, `build/`) that a scan used to ignore completely.
-fn without_transpiled_async_outside_src(
-    paths: HashSet<PathBuf>,
-    src_dir: &Path,
-) -> HashSet<PathBuf> {
-    paths
-        .into_iter()
-        .filter(|path| {
-            let transpiled = !path.starts_with(src_dir)
-                && fs::read_to_string(path).is_ok_and(|source| contains_transpiled_async(&source));
-            if transpiled {
-                warn!(
-                    "skipping {} because it contains transpiled async",
-                    path.display()
-                );
-            }
-            !transpiled
-        })
-        .collect()
 }
 
 fn check_perm(perm: &str) -> bool {
@@ -180,10 +78,10 @@ fn has_remote_auth(remotes: &Option<Vec<manifest::Remotes>>) -> bool {
 }
 
 #[tracing::instrument(level = "debug")]
-pub(crate) fn scan_directory<'a>(
+pub fn scan_directory(
     dir: PathBuf,
     opts: &mut Args,
-    project: impl ForgeProjectTrait<'a> + std::fmt::Debug,
+    project: &dyn ForgeProjectTrait,
     secret_packages: &[PackageData],
 ) -> Result<Report> {
     let src_dir = dir.join("src");
@@ -252,11 +150,12 @@ pub(crate) fn scan_directory<'a>(
     sorted_paths.sort();
 
     let suspicious_remotes = check_remotes(&manifest.remotes);
-    let mut proj = project.with_files_and_sourceroot(
+    let mut proj = load_project(
+        project,
         // the real source root: `baseUrl`-style imports (`utils/db`) are looked up below it
         &src_dir,
         sorted_paths,
-        |path| !path.starts_with(&src_dir),
+        &|path| !path.starts_with(&src_dir),
         secret_packages,
         &mut perm_map,
         &suspicious_remotes,
@@ -285,40 +184,7 @@ pub(crate) fn scan_directory<'a>(
     let scan_functions =
         opts.scan_functions || std::env::var_os("SCAN_FUNCTIONS").is_some_and(|s| !s.is_empty());
 
-    // Entrypoints that cannot be followed to a function are skipped by every scanner. Keep
-    // them so the report can say so instead of looking like a clean result.
-    let mut coverage_notes = Vec::new();
-    let funcrefs: Vec<_> = manifest
-        .modules
-        .into_analyzable_functions()
-        .filter_map(|entrypoint| {
-            let function_key = entrypoint.function.key();
-            let handler = entrypoint.handler;
-            match entrypoint.function.try_resolve(&paths, &dir) {
-                Ok(function) => Some(Entrypoint {
-                    function,
-                    handler,
-                    module_bindings: entrypoint.module_bindings,
-                    invokable: entrypoint.invokable,
-                    web_trigger: entrypoint.web_trigger,
-                    admin: entrypoint.admin,
-                    product_events: entrypoint.product_events,
-                    scheduled: entrypoint.scheduled,
-                }),
-                Err(err) => {
-                    warn!("could not resolve entrypoint {function_key}: {err}");
-                    coverage_notes.push(CoverageNote {
-                        function_key: function_key.to_owned(),
-                        handler: handler.to_owned(),
-                        reason: "the handler file was not found in the app source".to_owned(),
-                    });
-                    None
-                }
-            }
-        })
-        .collect();
-
-    coverage_notes.extend(proj.add_funcs(funcrefs));
+    let coverage_notes = proj.add_entrypoints(manifest.modules, &paths, &dir);
     // resolve_calls(&mut proj.ctx);
     if let Some(func) = opts.dump_ir.as_ref() {
         proj.env.dump_function(&mut std::io::stdout().lock(), func);
@@ -568,7 +434,7 @@ pub fn main() -> Result<()> {
 
     for dir in dirs {
         if let Some(path) = &args.out {
-            let report = serde_json::to_string(&get_empty_report())?;
+            let report = get_empty_report().to_json()?;
             fs::write(path, report)?;
         }
 
@@ -583,7 +449,7 @@ pub fn main() -> Result<()> {
             };
 
             debug!(?dir);
-            scan_directory(dir, &mut args, forge_project_from_dir, &secret_packages)
+            scan_directory(dir, &mut args, &forge_project_from_dir, &secret_packages)
         })();
 
         let report = match reporter_result {
@@ -594,7 +460,7 @@ pub fn main() -> Result<()> {
                 Report::error(error_message, vec![args.appkey.clone().unwrap_or_default()])
             }
         };
-        let report = serde_json::to_string(&report)?;
+        let report = report.to_json()?;
         debug!("On the debug layer: Writing Report");
         match &args.out {
             Some(path) => fs::write(path, &*report)?,

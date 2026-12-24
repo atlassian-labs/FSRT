@@ -11,11 +11,10 @@ workspace = true
 [dependencies]
 forge_ir.workspace = true
 forge_permission_resolver.workspace = true
+forge_report.workspace = true
 forge_utils.workspace = true
 itertools.workspace = true
 regex.workspace = true
-serde.workspace = true
 smallvec.workspace = true
 swc_core.workspace = true
-time.workspace = true
 tracing.workspace = true

@@ -1,3 +1,5 @@
+//! The report a scan produces.
+
 use serde::Serialize;
 use time::{Date, OffsetDateTime};
 
@@ -167,6 +169,11 @@ impl Reporter {
 }
 
 impl Report {
+    /// The report as the CLI prints it.
+    pub fn to_json(&self) -> serde_json::Result<String> {
+        serde_json::to_string(self)
+    }
+
     #[inline]
     pub fn error(error_message: String, scanned: Vec<String>) -> Self {
         let now = OffsetDateTime::now_utc();

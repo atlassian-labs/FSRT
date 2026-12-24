@@ -46,6 +46,8 @@ forge_sql_injection = { path = "crates/forge_sql_injection" }
 forge_ir = { path = "crates/forge_ir" }
 forge_lowering = { path = "crates/forge_lowering" }
 forge_file_resolver = { path = "crates/forge_file_resolver" }
+forge_project = { path = "crates/forge_project" }
+forge_report = { path = "crates/forge_report" }
 forge_utils = { path = "crates/forge_utils" }
 forge_permission_resolver = { path = "crates/forge_permission_resolver" }
 fsrt_cli = { path = "crates/fsrt_cli" }

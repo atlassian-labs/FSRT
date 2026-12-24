@@ -19,7 +19,7 @@ use tracing::{debug, warn};
 /// The most files outside `src/` one app may add. The files nearest to `src/` (fewest import
 /// hops) are added first; once the cap is reached the rest stay unread, as if they were outside
 /// the app, and the scan warns about it.
-pub(crate) const MAX_FILES_OUTSIDE_SRC: usize = 2_000;
+pub const MAX_FILES_OUTSIDE_SRC: usize = 2_000;
 
 /// Import specifiers written as a string literal: `import x from "y"`, `import "y"`,
 /// `export * from "y"`, `export { a } from "y"`, `require("y")` and `import("y")`. A lighter

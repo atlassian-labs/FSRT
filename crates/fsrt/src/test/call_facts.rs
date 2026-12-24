@@ -8,17 +8,20 @@ fn call_facts(source: &str) -> Vec<(Vec<String>, Option<(String, String)>, bool)
     let mut project = MockForgeProject::files_from_string("// src/index.js\n");
     project.add_file("src/index.js", source);
     let permissions = HashSet::new();
-    let mut perm_map = PermMap::new(&permissions, &crate::CacheConfig::default());
-    let lowered = project
-        .with_files_and_sourceroot(
-            Path::new("src"),
-            project.get_paths(),
-            |_| false,
-            &[],
-            &mut perm_map,
-            &HashSet::new(),
-        )
-        .unwrap();
+    let mut perm_map = PermMap::new(
+        &permissions,
+        &forge_permission_resolver::permissions_cache::CacheConfig::default(),
+    );
+    let lowered = forge_project::load_project(
+        &project,
+        Path::new("src"),
+        project.get_paths().into_iter().collect(),
+        &|_| false,
+        &[],
+        &mut perm_map,
+        &HashSet::new(),
+    )
+    .unwrap();
     let mut facts = Vec::new();
     for body in lowered.env.bodies() {
         for (block, data) in body.blocks.iter_enumerated() {

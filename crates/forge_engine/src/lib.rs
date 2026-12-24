@@ -4,8 +4,8 @@
 //! checker, so independent checkers live in crates of their own, which cargo builds in parallel.
 
 pub use forge_ir::{ctx, definitions, ir, pretty, utils};
+pub use forge_report as reporter;
 
 pub mod interp;
-pub mod reporter;
 pub mod taint;
 pub mod worklist;

@@ -689,13 +689,12 @@ version = "0.1.0"
 dependencies = [
  "forge_ir",
  "forge_permission_resolver",
+ "forge_report",
  "forge_utils",
  "itertools",
  "regex",
- "serde",
  "smallvec",
  "swc_core",
- "time",
  "tracing",
 ]
 
@@ -761,6 +760,32 @@ dependencies = [
  "tempfile",
  "tracing",
  "ureq",
+]
+
+[[package]]
+name = "forge_project"
+version = "0.1.0"
+dependencies = [
+ "forge_file_resolver",
+ "forge_ir",
+ "forge_loader",
+ "forge_lowering",
+ "forge_report",
+ "forge_utils",
+ "regex",
+ "serde_json",
+ "swc_core",
+ "tracing",
+ "walkdir",
+]
+
+[[package]]
+name = "forge_report"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "time",
 ]
 
 [[package]]
@@ -844,10 +869,9 @@ dependencies = [
  "clap",
  "forge_analyzer",
  "forge_code_execution",
- "forge_file_resolver",
  "forge_loader",
- "forge_lowering",
  "forge_permission_resolver",
+ "forge_project",
  "forge_secret_logging",
  "forge_sql_injection",
  "fsrt_cli",
@@ -856,7 +880,6 @@ dependencies = [
  "swc_core",
  "time",
  "tracing",
- "walkdir",
 ]
 
 [[package]]

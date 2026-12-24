@@ -16,16 +16,16 @@ fn prototype_pollution_found(body: &str) -> bool {
         ),
     );
     let mut permission_map = PermMap::default();
-    let lowered = project
-        .with_files_and_sourceroot(
-            Path::new("src"),
-            vec![path.clone()],
-            |_| false,
-            &[],
-            &mut permission_map,
-            &HashSet::new(),
-        )
-        .unwrap();
+    let lowered = forge_project::load_project(
+        &project,
+        Path::new("src"),
+        vec![path.clone()],
+        &|_| false,
+        &[],
+        &mut permission_map,
+        &HashSet::new(),
+    )
+    .unwrap();
     let module = lowered.ctx.modid_from_path(&path).unwrap();
     let entry = lowered.env.module_export(module, "run").unwrap();
     let factory =

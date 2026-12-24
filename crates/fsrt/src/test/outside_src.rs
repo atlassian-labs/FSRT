@@ -160,7 +160,7 @@ fn unparseable_file_outside_src_is_skipped_but_one_in_src_still_fails() {
     project.add_file("src/broken.js", "const = ;");
     let mut args = Args::parse_from(["fsrt", "--scanners", "authorization"]);
     assert!(
-        scan_directory(PathBuf::new(), &mut args, project, &[]).is_err(),
+        scan_directory(PathBuf::new(), &mut args, &project, &[]).is_err(),
         "a file in src/ that does not parse still fails the scan"
     );
 }
@@ -184,7 +184,7 @@ impl TempApp {
 
     /// Paths of the files a scan of the app reads, relative to the app and sorted.
     fn read(&self) -> Vec<String> {
-        let project = crate::forge_project::ForgeProjectFromDir {
+        let project = forge_project::ForgeProjectFromDir {
             dir: self.0.clone(),
             manifest_file_content: String::new(),
         };
@@ -486,7 +486,7 @@ fn symlinked_files_are_read_only_when_they_stay_inside_the_app() {
 #[test]
 fn an_app_that_imports_too_many_files_outside_src_is_read_up_to_a_cap() {
     let app = TempApp::new("cap");
-    let total = crate::imports::MAX_FILES_OUTSIDE_SRC + 5;
+    let total = forge_project::MAX_FILES_OUTSIDE_SRC + 5;
     let mut index = String::new();
     for n in 0..total {
         index.push_str(&format!("import '../lib/f{n:05}';\n"));
@@ -495,11 +495,11 @@ fn an_app_that_imports_too_many_files_outside_src_is_read_up_to_a_cap() {
     app.write("src/index.js", &index);
 
     let read = app.read_outside_src();
-    assert_eq!(read.len(), crate::imports::MAX_FILES_OUTSIDE_SRC);
+    assert_eq!(read.len(), forge_project::MAX_FILES_OUTSIDE_SRC);
     assert_eq!(read.first().unwrap(), "lib/f00000.js");
     assert_eq!(
         read.last().unwrap(),
-        &format!("lib/f{:05}.js", crate::imports::MAX_FILES_OUTSIDE_SRC - 1),
+        &format!("lib/f{:05}.js", forge_project::MAX_FILES_OUTSIDE_SRC - 1),
         "the files imported first are the ones kept"
     );
 }

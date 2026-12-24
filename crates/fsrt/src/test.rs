@@ -1,8 +1,9 @@
-use crate::{Args, Scanner, forge_project::ForgeProjectTrait, scan_directory};
+use crate::{Args, Scanner, scan_directory};
 use clap::{CommandFactory, Parser};
 use forge_analyzer::reporter::{Report, Severity};
 use forge_analyzer::{checkers::ForgeRuntimeVersionPolicyChecker, definitions::PackageData};
 use forge_loader::manifest::{ForgeManifest, FunctionMod};
+use forge_project::ForgeProjectTrait;
 use std::fmt;
 use std::{
     collections::{HashMap, HashSet},
@@ -212,15 +213,11 @@ impl<'a> MockForgeProject<'a> {
     }
 }
 
-impl<'a> ForgeProjectTrait<'a> for MockForgeProject<'a> {
-    fn load_file(
-        &self,
-        p: impl AsRef<Path>,
-        source_map: Lrc<SourceMap>,
-    ) -> std::io::Result<Lrc<SourceFile>> {
+impl ForgeProjectTrait for MockForgeProject<'_> {
+    fn load_file(&self, p: &Path, source_map: Lrc<SourceMap>) -> std::io::Result<Lrc<SourceFile>> {
         let source = self
             .files_name_to_source
-            .get(p.as_ref())
+            .get(p)
             .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
         Ok(source_map.new_source_file(source.name.clone(), source.src.as_ref().clone()))
     }
@@ -250,7 +247,12 @@ pub(crate) fn scan_directory_test_with_args(
         .map(|text| PackageData::parse_list(&text).expect("Failed to deserialize packages"))
         .unwrap_or_default();
 
-    match scan_directory(PathBuf::new(), &mut args, forge_test_proj, &secret_packages) {
+    match scan_directory(
+        PathBuf::new(),
+        &mut args,
+        &forge_test_proj,
+        &secret_packages,
+    ) {
         Ok(report) => report,
         Err(err) => panic!("error while scanning {err:?}"),
     }
@@ -3179,17 +3181,20 @@ fn sql_injection_candidate_gate_uses_lowered_sink_recognition() {
         let files = format!("// src/index.js\n{source}");
         let project = MockForgeProject::files_from_string(&files);
         let permissions = HashSet::new();
-        let mut perm_map = PermMap::new(&permissions, &crate::CacheConfig::default());
-        let lowered = project
-            .with_files_and_sourceroot(
-                Path::new("src"),
-                project.get_paths(),
-                |_| false,
-                &[],
-                &mut perm_map,
-                &HashSet::new(),
-            )
-            .unwrap();
+        let mut perm_map = PermMap::new(
+            &permissions,
+            &forge_permission_resolver::permissions_cache::CacheConfig::default(),
+        );
+        let lowered = forge_project::load_project(
+            &project,
+            Path::new("src"),
+            project.get_paths().into_iter().collect(),
+            &|_| false,
+            &[],
+            &mut perm_map,
+            &HashSet::new(),
+        )
+        .unwrap();
         assert_eq!(
             SqlInjectionChecker::has_candidate_sinks(&lowered.env),
             expected,
@@ -3271,17 +3276,20 @@ fn sql_injection_requires_provenance_for_every_sink() {
             format!("// src/index.js\n{setup}\nexport function run(payload) {{ {call}; }}");
         let project = MockForgeProject::files_from_string(&source);
         let permissions = HashSet::new();
-        let mut perm_map = PermMap::new(&permissions, &crate::CacheConfig::default());
-        let lowered = project
-            .with_files_and_sourceroot(
-                Path::new("src"),
-                project.get_paths(),
-                |_| false,
-                &[],
-                &mut perm_map,
-                &HashSet::new(),
-            )
-            .unwrap();
+        let mut perm_map = PermMap::new(
+            &permissions,
+            &forge_permission_resolver::permissions_cache::CacheConfig::default(),
+        );
+        let lowered = forge_project::load_project(
+            &project,
+            Path::new("src"),
+            project.get_paths().into_iter().collect(),
+            &|_| false,
+            &[],
+            &mut perm_map,
+            &HashSet::new(),
+        )
+        .unwrap();
         assert_eq!(
             SqlInjectionChecker::has_candidate_sinks(&lowered.env),
             high > 0,
