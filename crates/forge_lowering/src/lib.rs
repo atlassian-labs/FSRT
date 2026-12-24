@@ -41,7 +41,7 @@ use swc_core::{
         utils::ident::IdentLike,
     },
 };
-use tracing::{debug, info, instrument, warn};
+use tracing::{debug, info, info_span, warn};
 use typed_index_collections::{TiSlice, TiVec};
 
 use forge_ir::{
@@ -67,7 +67,6 @@ struct ModuleDefs {
     exports: Box<[DefId]>,
 }
 
-#[instrument(skip(modules, file_resolver))]
 pub fn run_resolver(
     modules: &TiSlice<ModId, Module>,
     file_resolver: &ForgeResolver,
@@ -75,6 +74,13 @@ pub fn run_resolver(
     perm_map: &mut dyn ScopeUsage,
     suspicious_remotes: &HashSet<String>,
 ) -> Environment {
+    let _span = info_span!(
+        "run_resolver",
+        ?secret_packages,
+        ?perm_map,
+        ?suspicious_remotes
+    )
+    .entered();
     let mut environment = Environment::new();
 
     // This for loop parses each token of each code statement in the file.

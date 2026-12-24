@@ -17,7 +17,7 @@ use itertools::Itertools;
 use regex::Regex;
 use smallvec::SmallVec;
 use swc_core::ecma::atoms::Atom;
-use tracing::{debug, instrument, trace, warn};
+use tracing::{debug, info_span, trace, warn};
 
 use crate::definitions::DefKind;
 use crate::ir::{BinOp, Literal, VarKind};
@@ -1732,7 +1732,6 @@ impl<'cx, C: Runner<'cx>> Interp<'cx, C> {
         self.try_check_function(def, checker)
     }
 
-    #[instrument(level = "info", skip(self, checker, entry_file), fields(checker = %C::NAME, file = %entry_file.display()))]
     pub fn run_checker(
         &mut self,
         def: DefId,
@@ -1740,6 +1739,14 @@ impl<'cx, C: Runner<'cx>> Interp<'cx, C> {
         entry_file: PathBuf,
         function: String,
     ) -> Result<(), Error> {
+        let _span = info_span!(
+            "run_checker",
+            ?def,
+            ?function,
+            checker = %C::NAME,
+            file = %entry_file.display()
+        )
+        .entered();
         self.entry = EntryPoint {
             file: entry_file,
             kind: EntryKind::Function(function),

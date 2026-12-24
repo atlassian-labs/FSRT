@@ -7,7 +7,7 @@ use forge_utils::create_newtype;
 use petgraph::prelude::NodeIndex;
 use petgraph::stable_graph::DefaultIx;
 use swc_core::ecma::ast::{Id, Module};
-use tracing::instrument;
+use tracing::debug_span;
 use typed_index_collections::TiVec;
 
 create_newtype! {
@@ -64,8 +64,8 @@ impl AppCtx {
         self.file_resolver.set_declared_packages(packages);
     }
 
-    #[instrument(level = "debug", skip(self, module))]
     pub fn load_module(&mut self, path: PathBuf, module: Module) -> ModId {
+        let _span = debug_span!("load_module", ?path).entered();
         let mod_id = self.modules.push_and_get_key(module);
         self.file_resolver.add_module(path.clone());
         self.path_ids.insert(path, mod_id);

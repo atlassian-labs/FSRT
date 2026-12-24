@@ -14,7 +14,6 @@ use forge_utils::{FxHashMap, RequestType, ScopeUsage, create_newtype};
 use std::collections::{HashMap, HashSet};
 
 use itertools::Itertools;
-use serde::{Deserialize, Serialize};
 use smallvec::{SmallVec, smallvec};
 use swc_core::ecma::ast::{MethodKind, PrivateMethod};
 use swc_core::{
@@ -45,7 +44,7 @@ use swc_core::{
         utils::ident::IdentLike,
     },
 };
-use tracing::{debug, field::debug, info, instrument, warn};
+use tracing::{debug, debug_span, field::debug, info, warn};
 use typed_index_collections::{TiSlice, TiVec};
 
 use crate::ir::VarId;
@@ -444,19 +443,13 @@ pub enum IntrinsicName {
     Other,
 }
 
-#[derive(Serialize, Deserialize, PartialEq, Debug, Clone, Eq)]
+/// A function of an npm package that takes a secret as an argument.
+#[derive(PartialEq, Debug, Clone, Eq)]
 pub struct PackageData {
     pub package_name: String,
     pub identifier: String,
     pub method: Option<String>,
     pub secret_position: u8,
-}
-
-impl PackageData {
-    /// Parses the YAML list in `secretdata.yaml`.
-    pub fn parse_list(yaml: &str) -> Result<Vec<Self>, serde_yaml::Error> {
-        serde_yaml::from_str(yaml)
-    }
 }
 
 impl ResolverTable {
@@ -1152,8 +1145,8 @@ impl Environment {
         }
     }
 
-    #[instrument(level = "debug", skip(self))]
     pub fn resolver_defs(&self, def: DefId) -> Vec<(Atom, DefId)> {
+        let _span = debug_span!("resolver_defs", ?def).entered();
         let def = {
             let new_def = self.resolve_alias(def);
             #[cfg(debug_assertions)]

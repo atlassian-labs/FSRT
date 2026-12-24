@@ -1,12 +1,9 @@
 //! Builds an app from source text, scans it and reads the report.
 
 use clap::Parser;
-use forge_analyzer::{
-    definitions::PackageData,
-    reporter::{Report, Severity, Vulnerability},
-};
+use forge_analyzer::reporter::{Report, Severity, Vulnerability};
 use forge_loader::manifest::{ForgeManifest, FunctionMod};
-use forge_project::ForgeProjectTrait;
+use forge_project::{ForgeProjectTrait, parse_secret_packages};
 use fsrt::{Args, scan_directory};
 use std::{
     collections::{HashMap, HashSet},
@@ -217,7 +214,7 @@ pub fn scan_directory_test_with_args(
     mut args: Args,
 ) -> forge_analyzer::reporter::Report {
     let secret_packages = std::fs::read_to_string("../../secretdata.yaml")
-        .map(|text| PackageData::parse_list(&text).expect("Failed to deserialize packages"))
+        .map(|text| parse_secret_packages(&text).expect("Failed to deserialize packages"))
         .unwrap_or_default();
 
     match scan_directory(

@@ -3,7 +3,7 @@
 use forge_permission_resolver::{permissions_cache::CacheConfig, permissions_resolver::PermMap};
 use std::{collections::HashSet, fmt, fs, path::PathBuf};
 
-use tracing::{debug, warn};
+use tracing::{debug, debug_span, warn};
 
 use forge_analyzer::{
     checkers::{
@@ -22,7 +22,7 @@ use forge_sql_injection::SqlInjectionChecker;
 use forge_loader::{find_manifest_path, manifest};
 use forge_project::{
     ForgeProjectFromDir, ForgeProjectTrait, contains_transpiled_async, load_project,
-    without_transpiled_async_outside_src,
+    parse_secret_packages, without_transpiled_async_outside_src,
 };
 pub use fsrt_cli::{Args, Scanner};
 
@@ -74,13 +74,13 @@ fn has_remote_auth(remotes: &Option<Vec<manifest::Remotes>>) -> bool {
     content.iter().any(|e| e.contains_auth())
 }
 
-#[tracing::instrument(level = "debug")]
 pub fn scan_directory(
     dir: PathBuf,
     opts: &mut Args,
     project: &dyn ForgeProjectTrait,
     secret_packages: &[PackageData],
 ) -> Result<Report> {
+    let _span = debug_span!("scan_directory", ?dir, ?opts, ?project, ?secret_packages).entered();
     let src_dir = dir.join("src");
     let paths = without_transpiled_async_outside_src(project.get_paths(), &src_dir);
     let manifest = match project.get_manifest() {
@@ -427,7 +427,7 @@ pub fn main() -> Result<()> {
 
     let secretdata_file = include_str!("../../../secretdata.yaml");
     let secret_packages =
-        PackageData::parse_list(secretdata_file).expect("Failed to deserialize packages");
+        parse_secret_packages(secretdata_file).expect("Failed to deserialize packages");
 
     for dir in dirs {
         if let Some(path) = &args.out {
