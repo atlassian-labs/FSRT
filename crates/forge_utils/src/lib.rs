@@ -1,7 +1,7 @@
 // Copyright 2022 Joshua Wong.
 // SPDX-License-Identifier: Apache-2.0
 
-use std::hash::BuildHasherDefault;
+use std::{fmt::Debug, hash::BuildHasherDefault};
 
 use indexmap::{IndexMap, IndexSet};
 use rustc_hash::FxHasher;
@@ -29,6 +29,31 @@ macro_rules! create_newtype {
             }
         }
     };
+}
+
+/// The HTTP method of a product API request.
+#[derive(Clone, Copy, Hash, PartialEq, Eq, Debug)]
+pub enum RequestType {
+    Get,
+    Patch,
+    Post,
+    Put,
+    Delete,
+}
+
+/// Records which of the manifest's scopes the app's product API requests use.
+///
+/// Lowering reports requests through this trait so that it does not depend on the crate that
+/// knows the product APIs.
+pub trait ScopeUsage: Debug {
+    /// Marks the scopes that a request to `url` needs as used.
+    fn use_scope(&mut self, url: String, request: RequestType);
+    /// Marks the scopes that any request to `url` could need as used.
+    fn use_all_scopes(&mut self, url: String);
+    /// Marks every scope as used.
+    fn clear_scopes(&mut self);
+    /// Marks every scope that does not allow writes as used.
+    fn clear_readonly_scopes(&mut self);
 }
 
 /// Property-name suffixes that mark a secret.

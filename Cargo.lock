@@ -685,7 +685,6 @@ name = "forge_ir"
 version = "0.1.0"
 dependencies = [
  "forge_file_resolver",
- "forge_permission_resolver",
  "forge_utils",
  "itertools",
  "num-bigint",
@@ -718,6 +717,7 @@ name = "forge_permission_resolver"
 version = "0.1.0"
 dependencies = [
  "filetime",
+ "forge_utils",
  "regex",
  "serde",
  "serde_json",

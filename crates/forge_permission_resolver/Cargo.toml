@@ -11,6 +11,7 @@ workspace = true
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
+forge_utils.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml.workspace = true

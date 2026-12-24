@@ -12,8 +12,7 @@ use std::{env, string};
 use crate::utils::{calls_method, eq_prop_name};
 use crate::visit::{Visit, VisitWith, noop_visit_type};
 use forge_file_resolver::{FileResolver, ForgeResolver};
-use forge_permission_resolver::permissions_resolver::{PermMap, RequestType};
-use forge_utils::{FxHashMap, create_newtype};
+use forge_utils::{FxHashMap, RequestType, ScopeUsage, create_newtype};
 use std::collections::{HashMap, HashSet};
 
 use itertools::Itertools;
@@ -146,7 +145,7 @@ pub fn run_resolver(
     modules: &TiSlice<ModId, Module>,
     file_resolver: &ForgeResolver,
     secret_packages: &[PackageData],
-    perm_map: &mut PermMap,
+    perm_map: &mut dyn ScopeUsage,
     suspicious_remotes: &HashSet<String>,
 ) -> Environment {
     let mut environment = Environment::new();
@@ -3036,7 +3035,7 @@ struct LocalDefiner<'cx> {
 
 struct PermCheck<'cx> {
     res: &'cx mut Environment,
-    env: &'cx mut PermMap,
+    env: &'cx mut dyn ScopeUsage,
 }
 
 impl Visit for PermCheck<'_> {

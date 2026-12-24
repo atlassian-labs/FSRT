@@ -3,7 +3,7 @@ use crate::{
     definitions::{CalleeRef, Const, DefId, Value},
     ir::{Literal, Operand, VarKind},
 };
-use forge_permission_resolver::permissions_resolver::RequestType;
+use forge_utils::RequestType;
 use itertools::Itertools;
 use swc_core::ecma::ast::{Expr, Lit, MemberProp};
 

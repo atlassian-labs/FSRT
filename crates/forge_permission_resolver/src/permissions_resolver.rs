@@ -3,14 +3,14 @@ use crate::{
     permissions_resolver_compass::CompassPermissionResolver,
 };
 
+pub use forge_utils::RequestType;
+use forge_utils::ScopeUsage;
 use regex::Regex;
 use serde::Deserialize;
 use std::{
     cmp::Reverse,
     collections::{HashMap, HashSet},
-    hash::Hash,
     mem,
-    str::FromStr,
 };
 use tracing::debug;
 
@@ -57,31 +57,6 @@ struct PermissionData {
 struct SecurityData {
     #[serde(default, rename = "OAuth2")]
     oauth2: Vec<String>,
-}
-
-#[derive(Clone, Copy, Hash, PartialEq, Eq, Debug, Deserialize)]
-pub enum RequestType {
-    Get,
-    Patch,
-    Post,
-    Put,
-    Delete,
-}
-
-// Implement `FromStr` for RequestType
-impl FromStr for RequestType {
-    type Err = ();
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s.to_lowercase().as_str() {
-            "get" => Ok(RequestType::Get),
-            "post" => Ok(RequestType::Post),
-            "patch" => Ok(RequestType::Patch),
-            "put" => Ok(RequestType::Put),
-            "delete" => Ok(RequestType::Delete),
-            _ => Err(()),
-        }
-    }
 }
 
 #[derive(Copy, Clone)]
@@ -176,15 +151,6 @@ impl PermMap {
         &self.unused_scopes
     }
 
-    #[inline]
-    pub fn clear_scopes(&mut self) {
-        self.unused_scopes.clear();
-    }
-
-    pub fn clear_readonly_scopes(&mut self) {
-        self.unused_scopes.retain(|s| s.contains("write:"));
-    }
-
     fn with_iter(
         resp: impl IntoIterator<Item = (String, Endpoint)>,
         scopes: &HashSet<&str>,
@@ -231,22 +197,6 @@ impl PermMap {
             }
         }
         this
-    }
-
-    pub fn use_scope(&mut self, url: String, request: RequestType) {
-        let mut unused_scopes = mem::take(&mut self.unused_scopes);
-        for scope in self.matching_scopes(url, request) {
-            unused_scopes.retain(|s| s != scope);
-        }
-        self.unused_scopes = unused_scopes;
-    }
-
-    pub fn use_all_scopes(&mut self, url: String) {
-        let mut unused_scopes = mem::take(&mut self.unused_scopes);
-        for scope in self.all_scopes_for_url(url) {
-            unused_scopes.retain(|s| s != scope);
-        }
-        self.unused_scopes = unused_scopes;
     }
 
     pub fn matching_scopes(
@@ -304,6 +254,32 @@ impl PermMap {
             .into_iter()
             .flatten()
             .map(|&v| &self.paths[v as usize].0)
+    }
+}
+
+impl ScopeUsage for PermMap {
+    fn use_scope(&mut self, url: String, request: RequestType) {
+        let mut unused_scopes = mem::take(&mut self.unused_scopes);
+        for scope in self.matching_scopes(url, request) {
+            unused_scopes.retain(|s| s != scope);
+        }
+        self.unused_scopes = unused_scopes;
+    }
+
+    fn use_all_scopes(&mut self, url: String) {
+        let mut unused_scopes = mem::take(&mut self.unused_scopes);
+        for scope in self.all_scopes_for_url(url) {
+            unused_scopes.retain(|s| s != scope);
+        }
+        self.unused_scopes = unused_scopes;
+    }
+
+    fn clear_scopes(&mut self) {
+        self.unused_scopes.clear();
+    }
+
+    fn clear_readonly_scopes(&mut self) {
+        self.unused_scopes.retain(|s| s.contains("write:"));
     }
 }
 
