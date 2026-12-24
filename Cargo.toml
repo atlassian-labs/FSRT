@@ -85,6 +85,6 @@ opt-level = 1
 [profile.dist]
 inherits = "release"
 strip = true
-lto = true
+lto = "thin"
 codegen-units = 1
 opt-level = 3
