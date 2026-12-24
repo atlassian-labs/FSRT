@@ -2,7 +2,9 @@ use std::{fs, path::Path};
 
 use clap::Subcommand;
 
-use crate::{Result, forge_project::find_manifest_path};
+use forge_loader::find_manifest_path;
+
+use crate::Result;
 
 pub(crate) mod invoke_extension;
 #[cfg(feature = "mint_cookie")]

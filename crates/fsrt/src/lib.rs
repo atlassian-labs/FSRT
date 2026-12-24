@@ -1,13 +1,10 @@
 #![allow(clippy::type_complexity)]
 
-#[cfg(feature = "remote")]
-mod commands;
 mod forge_project;
 mod imports;
 #[cfg(test)]
 mod test;
 
-use clap::{Parser, ValueEnum, ValueHint};
 use forge_permission_resolver::{permissions_cache::CacheConfig, permissions_resolver::PermMap};
 use std::{
     collections::HashSet,
@@ -16,15 +13,13 @@ use std::{
 };
 
 use tracing::{debug, warn};
-use tracing_subscriber::{EnvFilter, prelude::*};
-use tracing_tree::HierarchicalLayer;
 
 use forge_analyzer::{
     arbitrary_code_execution::ArbitraryCodeExecutionChecker,
     checkers::{
-        AuthHeaderChecker, AuthZChecker, AuthenticateChecker, DEFAULT_EXCLUDED_SECRET_SUFFIXES,
-        DEFAULT_SECRET_SUFFIXES, ForgeRuntimeVersionPolicyChecker, PermissionChecker,
-        PermissionVuln, SecretChecker, SecretLoggingChecker, SecretSuffixes, SecretType,
+        AuthHeaderChecker, AuthZChecker, AuthenticateChecker, ForgeRuntimeVersionPolicyChecker,
+        PermissionChecker, PermissionVuln, SecretChecker, SecretLoggingChecker, SecretSuffixes,
+        SecretType,
     },
     ctx::ModId,
     definitions::{DefId, PackageData},
@@ -33,157 +28,15 @@ use forge_analyzer::{
     sql_injection::SqlInjectionChecker,
 };
 
-#[cfg(feature = "remote")]
-use crate::commands::Command;
-use crate::forge_project::{ForgeProjectFromDir, ForgeProjectTrait, find_manifest_path};
-use forge_loader::manifest::{self, Entrypoint};
+use crate::forge_project::{ForgeProjectFromDir, ForgeProjectTrait};
+use forge_loader::{
+    find_manifest_path,
+    manifest::{self, Entrypoint},
+};
+pub use fsrt_cli::{Args, Scanner};
 use walkdir::WalkDir;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
-enum Scanner {
-    Authentication,
-    Authorization,
-    AuthHeader,
-    Permission,
-    Secret,
-    SecretLogging,
-    ArbitraryCodeExecution,
-    RuntimeVersion,
-    SqlInjection,
-}
-
-impl Scanner {
-    /// Opt-in scanners only run when selected with `--scanners`.
-    fn enabled_by_default(self) -> bool {
-        !matches!(
-            self,
-            Self::SecretLogging | Self::ArbitraryCodeExecution | Self::SqlInjection
-        )
-    }
-}
-
-/// Options for one scanner are a flattened group: each flag is prefixed with the
-/// scanner's name, and `--help` lists the group under its own heading.
-#[derive(clap::Args, Debug)]
-#[command(next_help_heading = "Secret logging (--scanners secret-logging)")]
-struct SecretLoggingArgs {
-    /// Comma separated property-name suffixes that mark a secret, compared
-    /// case-insensitively after removing `_` and `-`. A property read from a
-    /// secret is reported only when its last property name matches one.
-    #[arg(
-        long = "secret-logging-suffixes",
-        value_name = "SUFFIXES",
-        value_delimiter = ',',
-        default_values = DEFAULT_SECRET_SUFFIXES
-    )]
-    suffixes: Vec<String>,
-
-    /// Comma separated suffixes that never mark a secret. The longest
-    /// matching suffix decides.
-    #[arg(
-        long = "secret-logging-excluded-suffixes",
-        value_name = "SUFFIXES",
-        value_delimiter = ',',
-        default_values = DEFAULT_EXCLUDED_SECRET_SUFFIXES
-    )]
-    excluded_suffixes: Vec<String>,
-}
-
-impl SecretLoggingArgs {
-    fn suffixes(&self) -> SecretSuffixes {
-        SecretSuffixes::new(&self.suffixes, &self.excluded_suffixes)
-    }
-}
-
-#[derive(Parser, Debug)]
-#[command(author, version, about, long_about = None)]
-pub struct Args {
-    #[arg(short, long)]
-    debug: bool,
-
-    /// Print diagnostics to stderr. A valid `FORGE_LOG` filter takes precedence.
-    #[arg(long, global = true, default_value_t = false, display_order = 100)]
-    verbose: bool,
-
-    /// Dump the IR for the specified function
-    #[arg(long)]
-    dump_ir: Option<String>,
-
-    /// Dump the Dominator Tree for specified file
-    #[arg(long)]
-    dump_dt: Option<String>,
-
-    /// A specific function to scan. Must be an entrypoint specified in `manifest.yml`
-    #[arg(short, long)]
-    function: Option<String>,
-
-    /// The Marketplace app key.
-    #[arg(long)]
-    appkey: Option<String>,
-
-    /// A file to redirect output to.
-    #[arg(short, long)]
-    out: Option<PathBuf>,
-
-    /// Accepted for compatibility; no scanner uses a GraphQL schema.
-    #[arg(long)]
-    #[allow(dead_code)]
-    graphql_schema_path: Option<PathBuf>,
-
-    /// If true, disable cached permissions and re-download and reparse Swagger files.
-    #[arg(long, default_value_t = false)]
-    no_cache: bool,
-
-    /// Path to store or load cached permissions. If not provided, defaults to `~/.cache/fsrt`.
-    #[arg(long)]
-    cached_permissions_path: Option<PathBuf>,
-
-    /// Comma separated list of scanners to enable. Defaults to all of them except
-    /// secret-logging, arbitrary-code-execution and sql-injection, which only
-    /// run when selected.
-    #[arg(long, value_delimiter = ',')]
-    scanners: Vec<Scanner>,
-
-    /// Scan all function/closure bodies for auth-header issues, not just entrypoint-reachable code.
-    #[arg(long, default_value_t = true)]
-    scan_functions: bool,
-
-    /// The directory to scan. Assumes there is a `manifest.ya?ml` file in the top level
-    /// directory, and that the handlers are located in `src/`. `src/` is read in full. A source
-    /// file anywhere else in the app is read only when a file that is read imports it, by a
-    /// relative path, a path from the app root or a path under `src/`, directly or through
-    /// other such files: a front-end bundle or a leftover build folder that nothing imports is
-    /// skipped. Files in `node_modules/` and dot-folders and minified `*.min.js` builds are
-    /// never read, and imports of packages, dynamic imports with a variable, `tsconfig.json`
-    /// path aliases and monorepo workspace packages are not followed. At most 2,000 files
-    /// outside `src/` are read; the rest are skipped with a warning. Symlinks to files inside
-    /// the app are read; links to folders or outside the app are not
-    #[arg(name = "DIRS", default_values_os_t = std::env::current_dir(), value_hint = ValueHint::DirPath)]
-    dirs: Vec<PathBuf>,
-
-    /// Run a subcommand instead of the default scan.
-    #[cfg(feature = "remote")]
-    #[command(subcommand)]
-    command: Option<Command>,
-
-    #[arg(long)]
-    enable_aec_mode: bool,
-
-    #[command(flatten)]
-    secret_logging: SecretLoggingArgs,
-}
-
-impl Args {
-    fn scanner_enabled(&self, scanner: Scanner) -> bool {
-        if self.scanners.is_empty() {
-            scanner.enabled_by_default()
-        } else {
-            self.scanners.contains(&scanner)
-        }
-    }
-}
 
 #[allow(dead_code)]
 #[derive(Debug, Clone)]
@@ -520,7 +373,10 @@ pub(crate) fn scan_directory<'a>(
         reporter.add_vulnerabilities([vuln]);
     }
 
-    let mut secret_logging_checker = SecretLoggingChecker::new(opts.secret_logging.suffixes());
+    let mut secret_logging_checker = SecretLoggingChecker::new(SecretSuffixes::new(
+        &opts.secret_logging.suffixes,
+        &opts.secret_logging.excluded_suffixes,
+    ));
     let mut auth_header_checker = AuthHeaderChecker::new();
     let mut arbitrary_code_execution_checker = ArbitraryCodeExecutionChecker::new();
     let mut sql_checker = SqlInjectionChecker::new(proj.sm.clone());
@@ -698,50 +554,10 @@ pub(crate) fn scan_directory<'a>(
     Ok(reporter.into_report())
 }
 
-fn select_env_filter(configured: Option<EnvFilter>, diagnostics_requested: bool) -> EnvFilter {
-    configured.unwrap_or_else(|| {
-        if diagnostics_requested {
-            EnvFilter::new("info")
-        } else {
-            EnvFilter::new("")
-        }
-    })
-}
-
 pub fn main() -> Result<()> {
-    let args = argfile::expand_args(argfile::parse_fromfile, argfile::PREFIX)?;
-    let mut args = Args::parse_from(args);
-    #[cfg_attr(not(feature = "remote"), expect(unused_mut))]
-    let mut diagnostics_requested = args.verbose;
-    #[cfg(feature = "remote")]
-    {
-        diagnostics_requested |= args
-            .command
-            .as_ref()
-            .is_some_and(Command::diagnostic_logging_requested);
-    }
-    let env_filter = select_env_filter(
-        EnvFilter::try_from_env("FORGE_LOG").ok(),
-        diagnostics_requested,
-    );
-    tracing_subscriber::registry()
-        .with(HierarchicalLayer::new(2))
-        .with(env_filter)
-        .init();
-
-    #[cfg(feature = "remote")]
-    if let Some(command) = &args.command {
-        if let Err(err) = command.run() {
-            eprintln!("error: {err}");
-            let mut source = err.source();
-            while let Some(cause) = source {
-                eprintln!("  caused by: {cause}");
-                source = cause.source();
-            }
-            std::process::exit(1);
-        }
+    let Some(mut args) = fsrt_cli::start()? else {
         return Ok(());
-    }
+    };
 
     let dirs = std::mem::take(&mut args.dirs);
 

@@ -24,23 +24,11 @@ use crate::{
 
 const SOURCES: &str = "@forge/kvs kvs.getSecret or @forge/api storage.getSecret";
 
-/// Property-name suffixes that mark a secret.
-pub const DEFAULT_SECRET_SUFFIXES: &[&str] = &[
-    "password",
-    "passwd",
-    "pwd",
-    "secret",
-    "token",
-    "apikey",
-    "privatekey",
-];
+pub use forge_utils::{DEFAULT_EXCLUDED_SECRET_SUFFIXES, DEFAULT_SECRET_SUFFIXES};
 
 /// The most characters of a secret a substring can show and still count as
 /// partial masking, such as a key's last 4 characters or its public prefix.
 const MAX_PARTIAL_MASK_CHARS: f64 = 12.0;
-
-/// Suffixes that never mark a secret, such as pagination cursors.
-pub const DEFAULT_EXCLUDED_SECRET_SUFFIXES: &[&str] = &["pagetoken"];
 
 /// Names compare after lowercasing and removing `_` and `-`, so `api_key`,
 /// `apiKey` and `API-KEY` are the same name.

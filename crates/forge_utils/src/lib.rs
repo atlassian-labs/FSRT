@@ -30,3 +30,17 @@ macro_rules! create_newtype {
         }
     };
 }
+
+/// Property-name suffixes that mark a secret.
+pub const DEFAULT_SECRET_SUFFIXES: &[&str] = &[
+    "password",
+    "passwd",
+    "pwd",
+    "secret",
+    "token",
+    "apikey",
+    "privatekey",
+];
+
+/// Suffixes that never mark a secret, such as pagination cursors.
+pub const DEFAULT_EXCLUDED_SECRET_SUFFIXES: &[&str] = &["pagetoken"];

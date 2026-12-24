@@ -17,22 +17,6 @@ use swc_core::ecma::transforms::base::resolver;
 use swc_core::ecma::visit::VisitMutWith;
 use tracing::{debug, warn};
 
-pub(crate) fn find_manifest_path(app_dir: &Path) -> io::Result<PathBuf> {
-    ["manifest.yaml", "manifest.yml"]
-        .into_iter()
-        .map(|name| app_dir.join(name))
-        .find(|path| path.exists())
-        .ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                format!(
-                    "Could not find manifest.yml or manifest.yaml in {}",
-                    app_dir.display()
-                ),
-            )
-        })
-}
-
 /// Names under `dependencies`, `devDependencies`, `peerDependencies` and `optionalDependencies`
 /// of `<app_dir>/package.json`; `None` when there is no readable `package.json`.
 fn declared_packages(app_dir: &Path) -> Option<HashSet<String>> {

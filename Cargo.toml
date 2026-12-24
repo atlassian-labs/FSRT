@@ -42,6 +42,7 @@ forge_analyzer = { path = "crates/forge_analyzer" }
 forge_file_resolver = { path = "crates/forge_file_resolver" }
 forge_utils = { path = "crates/forge_utils" }
 forge_permission_resolver = { path = "crates/forge_permission_resolver" }
+fsrt_cli = { path = "crates/fsrt_cli" }
 
 [workspace.lints.rust]
 rust_2018_idioms = { level = "warn", priority = -1 }

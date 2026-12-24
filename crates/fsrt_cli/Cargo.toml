@@ -1,0 +1,29 @@
+[package]
+name = "fsrt_cli"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# The `remote` subcommands, which interact with deployed Forge apps, opt in.
+remote = ["dep:forge_client", "dep:forge_loader", "dep:serde_json"]
+# Browser-based session-cookie login, opt in.
+mint_cookie = ["remote", "dep:thirtyfour", "dep:tokio", "dep:url"]
+
+[dependencies]
+argfile.workspace = true
+clap.workspace = true
+forge_client = { workspace = true, optional = true }
+forge_loader = { workspace = true, optional = true }
+forge_utils.workspace = true
+serde_json = { workspace = true, optional = true }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+tracing-tree.workspace = true
+thirtyfour = { version = "0.37", optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"], optional = true }
+url = { workspace = true, optional = true }

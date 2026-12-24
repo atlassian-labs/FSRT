@@ -11,30 +11,25 @@ workspace = true
 [features]
 graphql_schema = []
 # The `remote` subcommands, which interact with deployed Forge apps, opt in.
-remote = ["dep:forge_client"]
+remote = ["fsrt_cli/remote"]
 # Browser-based session-cookie login, opt in.
-mint_cookie = ["remote", "dep:thirtyfour", "dep:tokio", "dep:url"]
+mint_cookie = ["remote", "fsrt_cli/mint_cookie"]
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-argfile.workspace = true
-clap.workspace = true
 forge_analyzer.workspace = true
-forge_client = { workspace = true, optional = true }
 forge_file_resolver.workspace = true
 forge_loader.workspace = true
 forge_permission_resolver.workspace = true
+fsrt_cli.workspace = true
 serde_json.workspace = true
 swc_core.workspace = true
-tracing-subscriber.workspace = true
-tracing-tree.workspace = true
 tracing.workspace = true
 walkdir.workspace = true
 regex.workspace = true
-thirtyfour = { version = "0.37", optional = true }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"], optional = true }
-url = { workspace = true, optional = true }
 
 [dev-dependencies]
+argfile.workspace = true
+clap.workspace = true
 time.workspace = true

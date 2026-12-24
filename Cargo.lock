@@ -773,21 +773,34 @@ dependencies = [
  "argfile",
  "clap",
  "forge_analyzer",
- "forge_client",
  "forge_file_resolver",
  "forge_loader",
  "forge_permission_resolver",
+ "fsrt_cli",
  "regex",
  "serde_json",
  "swc_core",
- "thirtyfour",
  "time",
+ "tracing",
+ "walkdir",
+]
+
+[[package]]
+name = "fsrt_cli"
+version = "0.1.0"
+dependencies = [
+ "argfile",
+ "clap",
+ "forge_client",
+ "forge_loader",
+ "forge_utils",
+ "serde_json",
+ "thirtyfour",
  "tokio",
  "tracing",
  "tracing-subscriber",
  "tracing-tree",
  "url",
- "walkdir",
 ]
 
 [[package]]
