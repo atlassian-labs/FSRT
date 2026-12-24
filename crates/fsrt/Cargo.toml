@@ -22,6 +22,7 @@ forge_analyzer.workspace = true
 forge_code_execution.workspace = true
 forge_file_resolver.workspace = true
 forge_loader.workspace = true
+forge_lowering.workspace = true
 forge_permission_resolver.workspace = true
 forge_secret_logging.workspace = true
 forge_sql_injection.workspace = true

@@ -712,7 +712,6 @@ dependencies = [
  "itertools",
  "num-bigint",
  "petgraph",
- "regex",
  "serde",
  "serde_yaml",
  "smallvec",
@@ -733,6 +732,20 @@ dependencies = [
  "serde_yaml",
  "thiserror",
  "tracing",
+]
+
+[[package]]
+name = "forge_lowering"
+version = "0.1.0"
+dependencies = [
+ "forge_file_resolver",
+ "forge_ir",
+ "forge_utils",
+ "regex",
+ "smallvec",
+ "swc_core",
+ "tracing",
+ "typed-index-collections",
 ]
 
 [[package]]
@@ -833,6 +846,7 @@ dependencies = [
  "forge_code_execution",
  "forge_file_resolver",
  "forge_loader",
+ "forge_lowering",
  "forge_permission_resolver",
  "forge_secret_logging",
  "forge_sql_injection",

@@ -1,10 +1,11 @@
 use crate::imports::collect_imported_files_outside_src;
 use crate::{ResolvedEntryPoint, collect_sourcefiles};
 use forge_analyzer::ctx::AppCtx;
-use forge_analyzer::definitions::{Environment, PackageData, run_resolver};
+use forge_analyzer::definitions::{Environment, PackageData};
 use forge_analyzer::reporter::CoverageNote;
 use forge_loader::ManifestError;
 use forge_loader::manifest::{BindingKind, Entrypoint, ForgeManifest, Resolved};
+use forge_lowering::run_resolver;
 use forge_permission_resolver::permissions_resolver::PermMap;
 use std::collections::HashSet;
 use std::io;

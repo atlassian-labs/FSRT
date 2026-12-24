@@ -1,20 +1,10 @@
 use crate::ir::{Projection, ProjectionVec};
 use crate::{
-    definitions::{CalleeRef, Const, DefId, Value},
+    definitions::{Const, DefId, Value},
     ir::{Literal, Operand, VarKind},
 };
 use forge_utils::RequestType;
 use itertools::Itertools;
-use swc_core::ecma::ast::{Expr, Lit, MemberProp};
-
-pub fn calls_method(n: CalleeRef<'_>, name: &str) -> bool {
-    if let CalleeRef::Expr(Expr::Member(mem)) = &n
-        && let MemberProp::Ident(ident) = &mem.prop
-    {
-        return ident.sym == *name;
-    }
-    false
-}
 
 pub fn get_defid_from_varkind(varkind: &VarKind) -> Option<DefId> {
     match *varkind {
@@ -132,15 +122,4 @@ pub fn return_combinations_phi(exprs: Vec<Value>) -> Value {
             .map(|value| Const::Literal(value.clone()))
             .collect_vec(),
     )
-}
-
-pub fn eq_prop_name(n: &MemberProp, name: &str) -> bool {
-    match n {
-        MemberProp::Ident(ident) => ident.sym == *name,
-        MemberProp::Computed(expr) => match expr.expr.as_ref() {
-            Expr::Lit(Lit::Str(lit)) => *lit.value == *name,
-            _ => false,
-        },
-        _ => false,
-    }
 }
