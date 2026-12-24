@@ -1,0 +1,15 @@
+[package]
+name = "forge_secret_logging"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+forge_engine.workspace = true
+forge_utils.workspace = true
+smallvec.workspace = true
+tracing.workspace = true

@@ -23,6 +23,7 @@ forge_code_execution.workspace = true
 forge_file_resolver.workspace = true
 forge_loader.workspace = true
 forge_permission_resolver.workspace = true
+forge_secret_logging.workspace = true
 forge_sql_injection.workspace = true
 fsrt_cli.workspace = true
 serde_json.workspace = true

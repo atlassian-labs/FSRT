@@ -10,5 +10,4 @@ forge_engine::instantiate_interpreters!(
     checkers::AuthenticateChecker,
     checkers::PermissionChecker<'cx>,
     checkers::SecretChecker,
-    checkers::SecretLoggingChecker,
 );

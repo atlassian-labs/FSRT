@@ -31,12 +31,6 @@ use std::{
 use time::{Date, Month, OffsetDateTime};
 use tracing::{debug, info, warn};
 
-mod secret_logging;
-pub use secret_logging::{
-    DEFAULT_EXCLUDED_SECRET_SUFFIXES, DEFAULT_SECRET_SUFFIXES, SecretLoggingChecker,
-    SecretLoggingVuln, SecretSuffixes,
-};
-
 use crate::taint::{FlowValue, TaintPolicy, TaintReader};
 pub use crate::taint::{Taint, TaintDataflow};
 

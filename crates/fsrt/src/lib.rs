@@ -17,8 +17,7 @@ use tracing::{debug, warn};
 use forge_analyzer::{
     checkers::{
         AuthHeaderChecker, AuthZChecker, AuthenticateChecker, ForgeRuntimeVersionPolicyChecker,
-        PermissionChecker, PermissionVuln, SecretChecker, SecretLoggingChecker, SecretSuffixes,
-        SecretType,
+        PermissionChecker, PermissionVuln, SecretChecker, SecretType,
     },
     ctx::ModId,
     definitions::{DefId, PackageData},
@@ -27,6 +26,7 @@ use forge_analyzer::{
 };
 
 use forge_code_execution::ArbitraryCodeExecutionChecker;
+use forge_secret_logging::{SecretLoggingChecker, SecretSuffixes};
 use forge_sql_injection::SqlInjectionChecker;
 
 use crate::forge_project::{ForgeProjectFromDir, ForgeProjectTrait};
