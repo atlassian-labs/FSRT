@@ -58,6 +58,8 @@ too_many_arguments = "allow"
 # use `--profile debugging` for backtraces with line numbers or to step through code.
 [profile.dev]
 debug = 0
+# Incremental builds default to 256, and each unit gets its own copy of the inline functions it uses.
+codegen-units = 16
 
 [profile.debugging]
 inherits = "dev"
