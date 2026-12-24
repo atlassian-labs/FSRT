@@ -25,7 +25,7 @@ pub struct FlowValue<F> {
     pub provenance: Taint,
     pub facts: F,
     // Bottom is absence of an execution/value, not a public or unknown value.
-    pub(crate) reachable: bool,
+    pub reachable: bool,
 }
 
 impl<F: FlowFacts> FlowValue<F> {

@@ -752,7 +752,7 @@ fn unary_taint(op: UnOp, taint: Taint) -> Taint {
     }
 }
 
-pub(crate) fn binary_taint(op: BinOp, left: Taint, right: Taint) -> Taint {
+pub fn binary_taint(op: BinOp, left: Taint, right: Taint) -> Taint {
     match op {
         // These operators return only boolean metadata, never either value.
         BinOp::Lt

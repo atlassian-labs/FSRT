@@ -648,7 +648,7 @@ checksum = "d9c4f5dac5e15c24eb999c26181a6ca40b39fe946cbe4c263c7209467bc83af2"
 name = "forge_analyzer"
 version = "0.1.0"
 dependencies = [
- "forge_ir",
+ "forge_engine",
  "forge_permission_resolver",
  "forge_utils",
  "itertools",
@@ -656,7 +656,6 @@ dependencies = [
  "serde",
  "serde_json",
  "smallvec",
- "swc_core",
  "time",
  "tracing",
 ]
@@ -674,6 +673,30 @@ dependencies = [
  "tracing",
  "ureq",
  "url",
+]
+
+[[package]]
+name = "forge_code_execution"
+version = "0.1.0"
+dependencies = [
+ "forge_engine",
+ "smallvec",
+]
+
+[[package]]
+name = "forge_engine"
+version = "0.1.0"
+dependencies = [
+ "forge_ir",
+ "forge_permission_resolver",
+ "forge_utils",
+ "itertools",
+ "regex",
+ "serde",
+ "smallvec",
+ "swc_core",
+ "time",
+ "tracing",
 ]
 
 [[package]]
@@ -725,6 +748,15 @@ dependencies = [
  "tempfile",
  "tracing",
  "ureq",
+]
+
+[[package]]
+name = "forge_sql_injection"
+version = "0.1.0"
+dependencies = [
+ "forge_engine",
+ "smallvec",
+ "swc_core",
 ]
 
 [[package]]
@@ -788,9 +820,11 @@ dependencies = [
  "argfile",
  "clap",
  "forge_analyzer",
+ "forge_code_execution",
  "forge_file_resolver",
  "forge_loader",
  "forge_permission_resolver",
+ "forge_sql_injection",
  "fsrt_cli",
  "regex",
  "serde_json",

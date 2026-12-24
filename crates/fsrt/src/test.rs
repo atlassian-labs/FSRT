@@ -3113,8 +3113,8 @@ providers:
 
 #[test]
 fn sql_injection_candidate_gate_uses_lowered_sink_recognition() {
-    use forge_analyzer::sql_injection::SqlInjectionChecker;
     use forge_permission_resolver::permissions_resolver::PermMap;
+    use forge_sql_injection::SqlInjectionChecker;
 
     let cases = [
         ("export function run(payload) { return payload; }", false),
@@ -3200,8 +3200,8 @@ fn sql_injection_candidate_gate_uses_lowered_sink_recognition() {
 
 #[test]
 fn sql_injection_requires_provenance_for_every_sink() {
-    use forge_analyzer::sql_injection::SqlInjectionChecker;
     use forge_permission_resolver::permissions_resolver::PermMap;
+    use forge_sql_injection::SqlInjectionChecker;
     for (setup, call, high) in [
         ("", "migrationRunner.enqueue('id', payload.query)", 0),
         ("", "fake_migrationRunner.enqueue('id', payload.query)", 0),
@@ -5171,7 +5171,7 @@ fn sql_injection_keeps_shadowed_query_bindings_independent() {
 /// The findings an input of unknown trust produces: none, unless the SQL
 /// scanner treats unknown values as untrusted.
 fn unknown_sql_findings(count: usize) -> usize {
-    if forge_analyzer::sql_injection::UNKNOWN_IS_UNTRUSTED {
+    if forge_sql_injection::UNKNOWN_IS_UNTRUSTED {
         count
     } else {
         0

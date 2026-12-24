@@ -1,6 +1,14 @@
-use super::*;
-use crate::checkers::SecretChecker;
-use crate::ir::Projection;
+use crate::{
+    checkers::SecretChecker,
+    definitions::{Const, DefId, Environment, Value},
+    interp::Interp,
+    ir::{Base, Body, Literal, Operand, Projection, ProjectionVec, Rvalue, VarId, Variable},
+};
+use forge_permission_resolver::{
+    permissions_resolver::PermissionHashMap,
+    permissions_resolver_compass::CompassPermissionResolver,
+};
+use std::collections::HashMap;
 
 fn with_interp(test: impl FnOnce(&mut Interp<'_, SecretChecker>)) {
     let mut env = Environment::default();

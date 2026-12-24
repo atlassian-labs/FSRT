@@ -12,15 +12,15 @@ pub enum Severity {
 // TODO: Can probably use [`Rc`] instead of [`String`]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Vulnerability {
-    pub(crate) check_name: String,
-    pub(crate) description: String,
-    pub(crate) recommendation: &'static str,
-    pub(crate) proof: String,
-    pub(crate) severity: Severity,
-    pub(crate) app_key: String,
-    pub(crate) app_name: String,
-    pub(crate) marketplace_security_requirement: &'static str,
-    pub(crate) date: Date,
+    pub check_name: String,
+    pub description: String,
+    pub recommendation: &'static str,
+    pub proof: String,
+    pub severity: Severity,
+    pub app_key: String,
+    pub app_name: String,
+    pub marketplace_security_requirement: &'static str,
+    pub date: Date,
 }
 
 impl Vulnerability {

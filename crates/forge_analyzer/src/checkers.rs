@@ -4,8 +4,8 @@ use crate::utils::projvec_from_str;
 use crate::{
     definitions::{Const, DefId, Environment, IntrinsicName, Value},
     interp::{
-        Checker, Dataflow, EntryKind, EntryPoint, Frame, Interp, JoinSemiLattice, Runner,
-        WithCallStack,
+        Checker, Dataflow, EntryKind, EntryPoint, Frame, Interp, IntrinsicArguments,
+        JoinSemiLattice, Runner, WithCallStack,
     },
     ir::{
         Base, BasicBlock, BasicBlockId, BinOp, Inst, Intrinsic, Literal, Location, Operand,
@@ -1947,13 +1947,6 @@ impl PermissionDataflow {
 
 impl WithCallStack for PermissionVuln<'_> {
     fn add_call_stack(&mut self, _stack: Vec<DefId>) {}
-}
-
-#[derive(Debug, Default, Clone)]
-pub struct IntrinsicArguments {
-    name: Option<IntrinsicName>,
-    first_arg: Option<Vec<String>>,
-    second_arg: Option<Vec<String>>,
 }
 
 impl<'cx> Dataflow<'cx> for PermissionDataflow {

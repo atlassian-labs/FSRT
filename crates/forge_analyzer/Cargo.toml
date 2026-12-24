@@ -11,7 +11,7 @@ workspace = true
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-forge_ir.workspace = true
+forge_engine.workspace = true
 forge_utils.workspace = true
 forge_permission_resolver.workspace = true
 itertools.workspace = true
@@ -19,6 +19,5 @@ regex.workspace = true
 serde_json.workspace = true
 serde.workspace = true
 smallvec.workspace = true
-swc_core.workspace = true
 time.workspace = true
 tracing.workspace = true

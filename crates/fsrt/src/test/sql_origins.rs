@@ -280,7 +280,7 @@ fn sql_origins_never_make_an_unclassified_value_a_finding() {
             await sql.executeRaw(`SELECT * FROM users WHERE id = '${event.userId}'`);
         }",
     );
-    if forge_analyzer::sql_injection::UNKNOWN_IS_UNTRUSTED {
+    if forge_sql_injection::UNKNOWN_IS_UNTRUSTED {
         assert_eq!(proofs.len(), 1, "{proofs:#?}");
         assert!(
             proofs[0].starts_with("Origin of the untrusted data: unclassified value. "),

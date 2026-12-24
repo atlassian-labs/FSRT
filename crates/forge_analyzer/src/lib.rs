@@ -1,9 +1,14 @@
-pub use forge_ir::{ctx, definitions, ir, pretty, utils};
+pub use forge_engine::{ctx, definitions, interp, ir, pretty, reporter, taint, utils, worklist};
 
-pub mod arbitrary_code_execution;
 pub mod checkers;
-pub mod interp;
-pub mod reporter;
-pub mod sql_injection;
-pub mod taint;
-pub mod worklist;
+#[cfg(test)]
+mod interp_tests;
+
+forge_engine::instantiate_interpreters!(
+    checkers::AuthHeaderChecker,
+    checkers::AuthZChecker,
+    checkers::AuthenticateChecker,
+    checkers::PermissionChecker<'cx>,
+    checkers::SecretChecker,
+    checkers::SecretLoggingChecker,
+);

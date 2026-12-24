@@ -1,4 +1,4 @@
-use std::{collections::HashMap, hint::black_box};
+use std::collections::HashMap;
 
 use forge_permission_resolver::{
     permissions_cache::CacheConfig,
@@ -13,15 +13,7 @@ use forge_permission_resolver::{
 use regex::Regex;
 
 use super::{Interp, Runner};
-use crate::{
-    arbitrary_code_execution::ArbitraryCodeExecutionChecker,
-    checkers::{
-        AuthHeaderChecker, AuthZChecker, AuthenticateChecker, PermissionChecker, SecretChecker,
-        SecretLoggingChecker,
-    },
-    definitions::Environment,
-    sql_injection::SqlInjectionChecker,
-};
+use crate::definitions::Environment;
 
 type RestPermissions = (PermissionHashMap, HashMap<String, Regex>);
 
@@ -96,13 +88,18 @@ impl<'env> InterpreterFactory<'env> {
     }
 }
 
-/// Compiles the interpreter of every checker in this crate, so that at `opt-level = 0`, where
-/// rustc shares generics between crates, dependents link these copies instead of generating them
-/// again. A checker missing from the list still works; it only makes `fsrt` slower to build.
+/// Compiles the interpreter of the given checkers in the calling crate, so that at `opt-level = 0`,
+/// where rustc shares generics between crates, dependents link these copies instead of generating
+/// them again. A checker left out still works; it only makes `fsrt` slower to build.
+#[macro_export]
 macro_rules! instantiate_interpreters {
     ($($checker:ty),* $(,)?) => {
         #[doc(hidden)]
-        pub fn instantiate_interpreters<'cx>(factory: &'cx InterpreterFactory<'_>) {
+        pub fn instantiate_interpreters<'cx>(
+            factory: &'cx $crate::interp::factory::InterpreterFactory<'_>,
+        ) {
+            use ::std::hint::black_box;
+            use $crate::interp::Interp;
             $({
                 // Only a function pointer makes the compiler generate a method's code.
                 let interp: Interp<'cx, $checker> = factory.create(false);
@@ -117,14 +114,3 @@ macro_rules! instantiate_interpreters {
         }
     };
 }
-
-instantiate_interpreters!(
-    ArbitraryCodeExecutionChecker,
-    AuthHeaderChecker,
-    AuthZChecker,
-    AuthenticateChecker,
-    PermissionChecker<'cx>,
-    SecretChecker,
-    SecretLoggingChecker,
-    SqlInjectionChecker,
-);

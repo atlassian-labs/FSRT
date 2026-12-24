@@ -1,0 +1,13 @@
+[package]
+name = "forge_code_execution"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+forge_engine.workspace = true
+smallvec.workspace = true

@@ -5,8 +5,8 @@ use swc_core::ecma::atoms::Atom;
 use super::{FieldPath, FlowFacts, FlowValue};
 use crate::{definitions::DefId, interp::JoinSemiLattice, ir::VarId};
 
-pub(super) type FieldMap<F> = BTreeMap<FieldPath, FlowValue<F>>;
-pub(super) type Fields<F> = Rc<FieldMap<F>>;
+pub(crate) type FieldMap<F> = BTreeMap<FieldPath, FlowValue<F>>;
+pub(crate) type Fields<F> = Rc<FieldMap<F>>;
 
 /// Root describes the value before tracked field writes. Whole-value reads
 /// combine the fields; projections use the root as their fallback. Keeping
@@ -14,7 +14,7 @@ pub(super) type Fields<F> = Rc<FieldMap<F>>;
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct TrackedValue<F> {
     pub root: FlowValue<F>,
-    pub(super) fields: Option<Fields<F>>,
+    pub(crate) fields: Option<Fields<F>>,
 }
 
 impl<F: FlowFacts> TrackedValue<F> {
@@ -55,9 +55,9 @@ impl<F: FlowFacts> Default for TrackedValue<F> {
 /// write, rather than copying every variable at every instruction.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FlowState<F> {
-    pub(super) vars: Rc<Vec<TrackedValue<F>>>,
-    pub(super) captures: BTreeMap<DefId, TrackedValue<F>>,
-    pub(super) reachable: bool,
+    pub(crate) vars: Rc<Vec<TrackedValue<F>>>,
+    pub(crate) captures: BTreeMap<DefId, TrackedValue<F>>,
+    pub(crate) reachable: bool,
 }
 
 impl<F: FlowFacts> Default for FlowState<F> {
@@ -71,14 +71,14 @@ impl<F: FlowFacts> Default for FlowState<F> {
 }
 
 impl<F: FlowFacts> FlowState<F> {
-    pub(super) fn value(&self, id: VarId) -> TrackedValue<F> {
+    pub(crate) fn value(&self, id: VarId) -> TrackedValue<F> {
         self.vars
             .get(id.0 as usize)
             .cloned()
             .unwrap_or(TrackedValue::BOTTOM)
     }
 
-    pub(super) fn set(&mut self, id: VarId, value: TrackedValue<F>) {
+    pub(crate) fn set(&mut self, id: VarId, value: TrackedValue<F>) {
         Rc::make_mut(&mut self.vars)[id.0 as usize] = value;
     }
 }

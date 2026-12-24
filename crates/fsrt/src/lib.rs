@@ -15,7 +15,6 @@ use std::{
 use tracing::{debug, warn};
 
 use forge_analyzer::{
-    arbitrary_code_execution::ArbitraryCodeExecutionChecker,
     checkers::{
         AuthHeaderChecker, AuthZChecker, AuthenticateChecker, ForgeRuntimeVersionPolicyChecker,
         PermissionChecker, PermissionVuln, SecretChecker, SecretLoggingChecker, SecretSuffixes,
@@ -25,8 +24,10 @@ use forge_analyzer::{
     definitions::{DefId, PackageData},
     interp::factory::InterpreterFactory,
     reporter::{CoverageNote, Report, Reporter},
-    sql_injection::SqlInjectionChecker,
 };
+
+use forge_code_execution::ArbitraryCodeExecutionChecker;
+use forge_sql_injection::SqlInjectionChecker;
 
 use crate::forge_project::{ForgeProjectFromDir, ForgeProjectTrait};
 use forge_loader::{

@@ -25,7 +25,6 @@ use crate::utils::{
     convert_lit_to_raw, get_defid_from_varkind, projvec_from_projvec, return_combinations_phi,
 };
 use crate::{
-    checkers::IntrinsicArguments,
     definitions::{Const, DefId, Environment, Value},
     ir::{
         Base, BasicBlock, BasicBlockId, Body, Inst, Intrinsic, Location, Operand, Rvalue,
@@ -35,8 +34,6 @@ use crate::{
 };
 
 pub mod factory;
-#[cfg(test)]
-mod tests;
 
 pub type DefinitionAnalysisMapProjection = BTreeMap<(DefId, VarId, ProjectionVec), Value>;
 
@@ -45,6 +42,13 @@ pub type DefinitionAnalysisMap = FxHashMap<(DefId, VarId), Value>;
 pub use crate::ir::ProjectionVec;
 
 type PendingArguments = (DefId, Location, Vec<Value>);
+
+#[derive(Debug, Default, Clone)]
+pub struct IntrinsicArguments {
+    pub name: Option<crate::definitions::IntrinsicName>,
+    pub first_arg: Option<Vec<String>>,
+    pub second_arg: Option<Vec<String>>,
+}
 
 pub trait JoinSemiLattice: Sized + Ord {
     const BOTTOM: Self;
@@ -443,18 +447,18 @@ pub trait Checker<'cx>: Sized + Runner<'cx> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct Frame {
+pub struct Frame {
     /// The function called, as `push_frame` has always recorded it.
-    pub(crate) calling_function: DefId,
-    pub(crate) block: BasicBlockId,
-    pub(crate) inst_idx: usize,
+    pub calling_function: DefId,
+    pub block: BasicBlockId,
+    pub inst_idx: usize,
     /// The function that made the call, and the call instruction in it.
-    pub(crate) caller: DefId,
-    pub(crate) call_site: Location,
+    pub caller: DefId,
+    pub call_site: Location,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
-pub(crate) enum EntryKind {
+pub enum EntryKind {
     Function(String),
     Resolver(String, Atom),
     #[default]
@@ -479,12 +483,12 @@ pub enum InvocationContract {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
-pub(crate) struct EntryPoint {
-    pub(crate) file: PathBuf,
-    pub(crate) kind: EntryKind,
-    pub(crate) contract: InvocationContract,
-    pub(crate) root: Option<DefId>,
-    pub(crate) input_category: InputCategory,
+pub struct EntryPoint {
+    pub file: PathBuf,
+    pub kind: EntryKind,
+    pub contract: InvocationContract,
+    pub root: Option<DefId>,
+    pub input_category: InputCategory,
 }
 
 #[derive(Debug)]
@@ -497,15 +501,15 @@ pub struct Interp<'cx, C: Runner<'cx>> {
     call_graph: CallGraph,
     pub return_value: Option<(Value, DefId)>,
     pub return_value_alt: HashMap<DefId, Value>,
-    pub(crate) entry: EntryPoint,
+    pub entry: EntryPoint,
     func_state: RefCell<FxHashMap<DefId, C::State>>,
     pub curr_body: Cell<Option<&'cx Body>>,
     states: RefCell<BTreeMap<(DefId, BasicBlockId), C::State>>,
-    pub(crate) instruction_findings: BTreeSet<(DefId, Location)>,
+    pub instruction_findings: BTreeSet<(DefId, Location)>,
     dataflow_visited: FxHashSet<DefId>,
     checker_visited: RefCell<FxHashSet<DefId>>,
     callstack: RefCell<Vec<Frame>>,
-    pub(crate) runner_visited: RefCell<FxHashSet<(DefId, BasicBlockId)>>,
+    pub runner_visited: RefCell<FxHashSet<(DefId, BasicBlockId)>>,
     pub value_manager: ValueManager,
     pub permissions: Vec<String>,
     pub jira_any_permission_resolver: &'cx PermissionHashMap,
@@ -762,7 +766,7 @@ impl<'cx, C: Runner<'cx>> Interp<'cx, C> {
     }
 
     #[inline]
-    pub(crate) fn is_obj(&self, varid: VarId) -> bool {
+    pub fn is_obj(&self, varid: VarId) -> bool {
         if let Some(defid) = self.body().get_defid_from_var(varid) {
             return matches!(
                 self.env.defs.defs[defid],
@@ -773,7 +777,7 @@ impl<'cx, C: Runner<'cx>> Interp<'cx, C> {
     }
 
     #[inline]
-    pub(crate) fn env(&self) -> &'cx Environment {
+    pub fn env(&self) -> &'cx Environment {
         self.env
     }
 
@@ -788,22 +792,22 @@ impl<'cx, C: Runner<'cx>> Interp<'cx, C> {
     }
 
     #[inline]
-    pub(crate) fn callstack(&self) -> Vec<Frame> {
+    pub fn callstack(&self) -> Vec<Frame> {
         (*self.callstack.borrow()).clone()
     }
 
     #[inline]
-    pub(crate) fn checker_visit(&self, def: DefId) -> bool {
+    pub fn checker_visit(&self, def: DefId) -> bool {
         self.checker_visited.borrow_mut().insert(def)
     }
 
     #[inline]
-    pub(crate) fn add_value(&mut self, defid_block: DefId, varid: VarId, value: Value) {
+    pub fn add_value(&mut self, defid_block: DefId, varid: VarId, value: Value) {
         self.value_manager.insert_var(defid_block, varid, value);
     }
 
     #[inline]
-    pub(crate) fn add_value_with_projection(
+    pub fn add_value_with_projection(
         &mut self,
         defid_block: DefId,
         varid: VarId,
@@ -1067,7 +1071,7 @@ impl<'cx, C: Runner<'cx>> Interp<'cx, C> {
     }
 
     #[inline]
-    fn value_from_operand(&self, defid_block: DefId, operand: Operand) -> Value {
+    pub fn value_from_operand(&self, defid_block: DefId, operand: Operand) -> Value {
         match operand {
             Operand::Var(Variable {
                 base: Base::Var(varid),
@@ -1108,7 +1112,7 @@ impl<'cx, C: Runner<'cx>> Interp<'cx, C> {
     }
 
     #[inline]
-    fn get_farthest_obj(
+    pub fn get_farthest_obj(
         &self,
         defid_block: DefId,
         varid: VarId,
@@ -1154,7 +1158,7 @@ impl<'cx, C: Runner<'cx>> Interp<'cx, C> {
     }
 
     #[inline]
-    pub(crate) fn get_value(
+    pub fn get_value(
         &self,
         defid_block: DefId,
         varid: VarId,
@@ -1182,15 +1186,15 @@ impl<'cx, C: Runner<'cx>> Interp<'cx, C> {
             .unwrap_or(C::State::BOTTOM)
     }
 
-    pub(crate) fn instruction_has_finding(&self, def: DefId, loc: Location) -> bool {
+    pub fn instruction_has_finding(&self, def: DefId, loc: Location) -> bool {
         self.instruction_findings.contains(&(def, loc))
     }
 
-    pub(crate) fn set_block_states(&self, states: BTreeMap<(DefId, BasicBlockId), C::State>) {
+    pub fn set_block_states(&self, states: BTreeMap<(DefId, BasicBlockId), C::State>) {
         *self.states.borrow_mut() = states;
     }
 
-    pub(crate) fn replace_func_states(&self, states: impl IntoIterator<Item = (DefId, C::State)>) {
+    pub fn replace_func_states(&self, states: impl IntoIterator<Item = (DefId, C::State)>) {
         let mut summaries = self.func_state.borrow_mut();
         summaries.clear();
         summaries.extend(states);
@@ -1205,7 +1209,7 @@ impl<'cx, C: Runner<'cx>> Interp<'cx, C> {
     }
 
     #[inline]
-    pub(crate) fn func_state(&self, def: DefId) -> Option<C::State> {
+    pub fn func_state(&self, def: DefId) -> Option<C::State> {
         self.func_state.borrow().get(&def).cloned()
     }
 
@@ -1215,7 +1219,7 @@ impl<'cx, C: Runner<'cx>> Interp<'cx, C> {
     }
 
     #[inline]
-    pub(crate) fn push_frame(&self, callee: DefId, caller: DefId, call_site: Location) {
+    pub fn push_frame(&self, callee: DefId, caller: DefId, call_site: Location) {
         self.callstack.borrow_mut().push(Frame {
             calling_function: callee,
             block: call_site.block,
@@ -1246,12 +1250,12 @@ impl<'cx, C: Runner<'cx>> Interp<'cx, C> {
     }
 
     #[inline]
-    pub(crate) fn pop_frame(&self) -> Option<Frame> {
+    pub fn pop_frame(&self) -> Option<Frame> {
         self.callstack.borrow_mut().pop()
     }
 
     #[inline]
-    pub(crate) fn entry(&self) -> &EntryPoint {
+    pub fn entry(&self) -> &EntryPoint {
         &self.entry
     }
 
@@ -1462,7 +1466,7 @@ impl<'cx, C: Runner<'cx>> Interp<'cx, C> {
         target_var
     }
 
-    pub(crate) fn value_origin(&self, def: DefId, var: VarId) -> (DefId, VarId) {
+    pub fn value_origin(&self, def: DefId, var: VarId) -> (DefId, VarId) {
         self.value_manager
             .value_origins
             .get(&(def, var))
@@ -1507,14 +1511,14 @@ impl<'cx, C: Runner<'cx>> Interp<'cx, C> {
         }
     }
 
-    pub(crate) fn projection_value(&self, def: DefId, loc: Location) -> Option<&Value> {
+    pub fn projection_value(&self, def: DefId, loc: Location) -> Option<&Value> {
         self.value_manager.projection_values.get(&(def, loc))
     }
 
     /// Find the assignments reaching an instruction, or the function exits when
     /// importing a value. Stop each predecessor path at its nearest write, and
     /// retain inherited sources only on paths that reach the function entry.
-    pub(crate) fn projection_origins(
+    pub fn projection_origins(
         &self,
         def: DefId,
         var: VarId,
