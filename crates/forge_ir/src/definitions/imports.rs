@@ -16,7 +16,7 @@ impl Environment {
     /// Recover an import for this call's callee through static reads and fields.
     /// Direct ESM and recovered imports use the same callee-based lookup, so
     /// namespace projections and intermediate calls cannot inherit a root-only fact.
-    pub(crate) fn call_import(&self, body: &Body, location: Location) -> Option<Import> {
+    pub fn call_import(&self, body: &Body, location: Location) -> Option<Import> {
         let facts = body.call_facts(location)?;
         facts
             .recovered_import
@@ -62,7 +62,7 @@ fn alias_key(env: &Environment, body: &Body, variable: &Variable) -> Option<Alia
 }
 
 #[derive(Debug, Clone, Default)]
-pub(super) struct ImportMutations(HashSet<AliasKey>);
+pub(crate) struct ImportMutations(HashSet<AliasKey>);
 
 impl ImportMutations {
     fn collect(env: &Environment) -> Self {

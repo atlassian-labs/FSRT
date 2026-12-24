@@ -39,6 +39,7 @@ walkdir = "2.5.0"
 forge_loader = { path = "crates/forge_loader" }
 forge_client = { path = "crates/forge_client" }
 forge_analyzer = { path = "crates/forge_analyzer" }
+forge_ir = { path = "crates/forge_ir" }
 forge_file_resolver = { path = "crates/forge_file_resolver" }
 forge_utils = { path = "crates/forge_utils" }
 forge_permission_resolver = { path = "crates/forge_permission_resolver" }

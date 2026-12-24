@@ -1,14 +1,9 @@
+pub use forge_ir::{ctx, definitions, ir, pretty, utils};
+
 pub mod arbitrary_code_execution;
 pub mod checkers;
-pub mod ctx;
-pub mod definitions;
 pub mod interp;
-pub mod ir;
-pub mod lattice;
-pub mod pretty;
 pub mod reporter;
 pub mod sql_injection;
 pub mod taint;
-pub mod utils;
-mod visit;
 pub mod worklist;

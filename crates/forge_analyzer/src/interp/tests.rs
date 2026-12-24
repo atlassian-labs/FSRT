@@ -1,5 +1,6 @@
 use super::*;
 use crate::checkers::SecretChecker;
+use crate::ir::Projection;
 
 fn with_interp(test: impl FnOnce(&mut Interp<'_, SecretChecker>)) {
     let mut env = Environment::default();

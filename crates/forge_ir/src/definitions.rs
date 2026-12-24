@@ -446,7 +446,7 @@ impl Class {
     /// ```
     ///
     /// ```rust
-    /// use forge_analyzer::definitions::{Class, DefId};
+    /// use forge_ir::definitions::{Class, DefId};
     ///
     /// # fn foo(obj_id: DefId) {
     /// let obj = Class::new(obj_id);
@@ -4750,7 +4750,7 @@ impl Environment {
     }
 
     /// The lexical body that declares a binding, independent of its writes.
-    pub(crate) fn binding_owner(&self, binding: DefId) -> Option<DefId> {
+    pub fn binding_owner(&self, binding: DefId) -> Option<DefId> {
         self.resolver.parent.get(&binding).copied()
     }
 
@@ -5533,7 +5533,7 @@ impl AsId for ModuleExportName {
 
 impl DefId {
     #[inline]
-    pub(crate) fn new(raw: u32) -> Self {
+    pub fn new(raw: u32) -> Self {
         Self(raw)
     }
 }

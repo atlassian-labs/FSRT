@@ -17,10 +17,10 @@ use std::{
 };
 
 #[derive(Debug, Clone, Default)]
-pub(super) struct ImmutableFacts {
+pub(crate) struct ImmutableFacts {
     assignments: OnceCell<FxHashMap<DefId, Vec<(FuncId, Location)>>>,
     constants: RefCell<FxHashMap<DefId, bool>>,
-    pub(super) import_mutations: OnceCell<super::imports::ImportMutations>,
+    pub(crate) import_mutations: OnceCell<super::imports::ImportMutations>,
 }
 
 impl Environment {
@@ -31,7 +31,7 @@ impl Environment {
             .map(|(body, _, rvalue)| (body, rvalue))
     }
 
-    pub(super) fn definition_writes(
+    pub(crate) fn definition_writes(
         &self,
         def: DefId,
     ) -> impl Iterator<Item = (&Body, &Variable, &Rvalue)> {
@@ -79,7 +79,7 @@ impl Environment {
     /// A conservative constant proof over finalized IR, independent of entrypoint state.
     /// Only completed top-level queries are cached; recursion guards are never
     /// published as intermediate results. Failed proofs are cached as well.
-    pub(crate) fn global_is_proven_constant(&self, def: DefId) -> bool {
+    pub fn global_is_proven_constant(&self, def: DefId) -> bool {
         fn operand_is_constant(
             env: &Environment,
             body: &crate::ir::Body,

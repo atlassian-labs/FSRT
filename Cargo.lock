@@ -648,21 +648,17 @@ checksum = "d9c4f5dac5e15c24eb999c26181a6ca40b39fe946cbe4c263c7209467bc83af2"
 name = "forge_analyzer"
 version = "0.1.0"
 dependencies = [
- "forge_file_resolver",
+ "forge_ir",
  "forge_permission_resolver",
  "forge_utils",
  "itertools",
- "num-bigint",
- "petgraph",
  "regex",
  "serde",
  "serde_json",
- "serde_yaml",
  "smallvec",
  "swc_core",
  "time",
  "tracing",
- "typed-index-collections",
 ]
 
 [[package]]
@@ -683,6 +679,25 @@ dependencies = [
 [[package]]
 name = "forge_file_resolver"
 version = "0.1.0"
+
+[[package]]
+name = "forge_ir"
+version = "0.1.0"
+dependencies = [
+ "forge_file_resolver",
+ "forge_permission_resolver",
+ "forge_utils",
+ "itertools",
+ "num-bigint",
+ "petgraph",
+ "regex",
+ "serde",
+ "serde_yaml",
+ "smallvec",
+ "swc_core",
+ "tracing",
+ "typed-index-collections",
+]
 
 [[package]]
 name = "forge_loader"

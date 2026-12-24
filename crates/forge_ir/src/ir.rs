@@ -41,13 +41,14 @@ use crate::definitions::Environment;
 use crate::definitions::IntrinsicName;
 use crate::definitions::PackageData;
 use crate::definitions::Value;
-use crate::interp::ProjectionVec;
 
 pub const STARTING_BLOCK: BasicBlockId = BasicBlockId(0);
 
 create_newtype! {
     pub struct BasicBlockId(pub u32);
 }
+
+pub type ProjectionVec = SmallVec<[Projection; 1]>;
 
 #[derive(Clone, Debug)]
 pub struct BranchTargets {
@@ -93,7 +94,7 @@ pub struct CallFacts {
     pub import: Option<(Atom, crate::definitions::ImportKind)>,
     /// Import provenance recovered through finalized IR assignments, including
     /// CommonJS destructuring and object fields. Contains no flow-state facts.
-    pub(crate) recovered_import: OnceCell<Option<(Atom, crate::definitions::ImportKind)>>,
+    pub recovered_import: OnceCell<Option<(Atom, crate::definitions::ImportKind)>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -126,7 +127,7 @@ pub enum ConsoleMethod {
 impl ConsoleMethod {
     const ALL: [Self; 5] = [Self::Log, Self::Info, Self::Warn, Self::Error, Self::Debug];
 
-    pub(crate) fn from_name(name: &str) -> Option<Self> {
+    pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|method| method.name() == name)
     }
 
@@ -143,11 +144,11 @@ impl ConsoleMethod {
 
 #[derive(Clone, Debug, Default)]
 pub struct Template {
-    pub(crate) quasis: Vec<Atom>,
-    pub(crate) exprs: Vec<Operand>,
+    pub quasis: Vec<Atom>,
+    pub exprs: Vec<Operand>,
     // TODO: make this more memory efficient
     // the semantics of this operation can probably be moved to call
-    pub(crate) tag: Option<Operand>,
+    pub tag: Option<Operand>,
 }
 
 #[derive(Clone, Debug)]
@@ -190,7 +191,7 @@ pub enum VarKind {
     Ret,
 }
 
-pub(crate) const RETURN_VAR: Variable = Variable {
+pub const RETURN_VAR: Variable = Variable {
     base: Base::Var(VarId(0)),
     projections: SmallVec::new_const(),
 };
@@ -204,7 +205,7 @@ pub struct Body {
     ident_to_local: FxHashMap<Id, VarId>,
     pub def_id_to_vars: FxHashMap<DefId, VarId>,
     pub class_instantiations: HashMap<DefId, DefId>,
-    pub(crate) const_bindings: FxHashSet<DefId>,
+    pub const_bindings: FxHashSet<DefId>,
     predecessors: OnceCell<TiVec<BasicBlockId, SmallVec<[BasicBlockId; 2]>>>,
     pub dominator_tree: OnceCell<DomTree>,
     pub blockbuilders: TiVec<BasicBlockId, BasicBlockBuilder>,
@@ -212,9 +213,9 @@ pub struct Body {
     call_facts: FxHashMap<Location, CallFacts>,
     assignment_locations: OnceCell<FxHashMap<Variable, Vec<Location>>>,
     binding_var_groups: OnceCell<FxHashMap<DefId, Vec<VarId>>>,
-    pub(crate) argument_defs: Vec<DefId>,
-    pub(crate) unsupported_arguments: Vec<DefId>,
-    pub(crate) argument_spans: FxHashMap<DefId, Span>,
+    pub argument_defs: Vec<DefId>,
+    pub unsupported_arguments: Vec<DefId>,
+    pub argument_spans: FxHashMap<DefId, Span>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -315,8 +316,8 @@ pub struct DomTree {
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Default)]
 pub struct Variable {
-    pub(crate) base: Base,
-    pub(crate) projections: ProjectionVec,
+    pub base: Base,
+    pub projections: ProjectionVec,
 }
 
 impl From<VarId> for Variable {
@@ -335,7 +336,7 @@ pub enum Projection {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Copy)]
-pub(crate) enum Successors {
+pub enum Successors {
     Return,
     One(BasicBlockId),
     Two(BasicBlockId, BasicBlockId),
@@ -343,7 +344,7 @@ pub(crate) enum Successors {
 
 impl BasicBlock {
     #[inline]
-    pub(crate) fn iter(&self) -> impl DoubleEndedIterator<Item = &Inst> + ExactSizeIterator {
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Inst> + ExactSizeIterator {
         self.insts.iter()
     }
 
@@ -353,7 +354,7 @@ impl BasicBlock {
         self.insts.iter_mut()
     }
 
-    pub(crate) fn successors(&self) -> Successors {
+    pub fn successors(&self) -> Successors {
         match self.term {
             Terminator::Ret => Successors::Return,
             Terminator::Goto(bb) => Successors::One(bb),
@@ -386,7 +387,7 @@ const M: usize = 500000;
 impl Body {
     /// Fold only boolean literals and const copies established in the same block.
     /// Keep mutable bindings, other expressions and cross-block values conservative.
-    pub(crate) fn simplify_constant_branches(&mut self) {
+    pub fn simplify_constant_branches(&mut self) {
         let mut changed = false;
         for block in &mut self.blocks {
             let mut constants = FxHashMap::default();
@@ -485,7 +486,7 @@ impl Body {
     }
 
     #[inline]
-    pub(crate) fn with_owner(owner: DefId) -> Self {
+    pub fn with_owner(owner: DefId) -> Self {
         Self {
             owner: Some(owner),
             ..Self::new()
@@ -493,30 +494,28 @@ impl Body {
     }
 
     #[inline]
-    pub(crate) fn iter_vars(&self) -> impl Iterator<Item = &VarKind> {
+    pub fn iter_vars(&self) -> impl Iterator<Item = &VarKind> {
         self.vars.iter()
     }
 
     #[inline]
-    pub(crate) fn iter_vars_enumerated(&self) -> impl Iterator<Item = (VarId, &VarKind)> {
+    pub fn iter_vars_enumerated(&self) -> impl Iterator<Item = (VarId, &VarKind)> {
         self.vars.iter_enumerated()
     }
 
     #[inline]
-    pub(crate) fn iter_cfg_enumerated(
-        &self,
-    ) -> impl IntoIterator<Item = (u32, u32)> + 'static + use<> {
+    pub fn iter_cfg_enumerated(&self) -> impl IntoIterator<Item = (u32, u32)> + 'static + use<> {
         self.build_cfg_vec()
     }
 
-    pub(crate) fn iter_block_keys(
+    pub fn iter_block_keys(
         &self,
     ) -> impl ExactSizeIterator<Item = BasicBlockId> + DoubleEndedIterator + '_ {
         self.blocks.iter_enumerated().map(|(bb, _)| bb)
     }
 
     #[inline]
-    pub(crate) fn iter_blocks_enumerated(
+    pub fn iter_blocks_enumerated(
         &self,
     ) -> impl ExactSizeIterator<Item = (BasicBlockId, &BasicBlock)> + DoubleEndedIterator {
         self.blocks.iter_enumerated()
@@ -531,7 +530,7 @@ impl Body {
     }
 
     #[inline]
-    pub(crate) fn iter_blockbuilders_enumerated(
+    pub fn iter_blockbuilders_enumerated(
         &self,
     ) -> impl ExactSizeIterator<Item = (BasicBlockId, &BasicBlockBuilder)> + DoubleEndedIterator
     {
@@ -539,17 +538,17 @@ impl Body {
     }
 
     #[inline]
-    pub(crate) fn owner(&self) -> Option<DefId> {
+    pub fn owner(&self) -> Option<DefId> {
         self.owner
     }
 
     #[inline]
-    pub(crate) fn add_var(&mut self, kind: VarKind) -> VarId {
+    pub fn add_var(&mut self, kind: VarKind) -> VarId {
         self.vars.push_and_get_key(kind)
     }
 
     #[inline]
-    pub(crate) fn get_defid_from_var(&self, varid: VarId) -> Option<DefId> {
+    pub fn get_defid_from_var(&self, varid: VarId) -> Option<DefId> {
         match self.vars.get(varid)? {
             VarKind::AnonClosure(def)
             | VarKind::Arg(def)
@@ -561,13 +560,13 @@ impl Body {
     }
 
     #[inline]
-    pub(crate) fn add_local_def(&mut self, def: DefId, id: Id) {
+    pub fn add_local_def(&mut self, def: DefId, id: Id) {
         self.ident_to_local
             .insert(id, self.vars.push_and_get_key(VarKind::LocalDef(def)));
     }
 
     #[inline]
-    pub(crate) fn add_arg(&mut self, def: DefId, id: Id) -> VarId {
+    pub fn add_arg(&mut self, def: DefId, id: Id) -> VarId {
         let var_id = self.vars.push_and_get_key(VarKind::Arg(def));
         self.ident_to_local
             .insert(id, VarId((self.vars.len() - 1) as u32));
@@ -577,7 +576,7 @@ impl Body {
     // This function returns the varId that maps to the input defId,
     //      or creates a new mapping of type global reference with the input defId and new varId.
     #[inline]
-    pub(crate) fn get_or_insert_global(&mut self, def: DefId) -> VarId {
+    pub fn get_or_insert_global(&mut self, def: DefId) -> VarId {
         *self
             .def_id_to_vars
             .entry(def)
@@ -585,26 +584,26 @@ impl Body {
     }
 
     #[inline]
-    pub(crate) fn new_block(&mut self) -> BasicBlockId {
+    pub fn new_block(&mut self) -> BasicBlockId {
         self.new_block_with_terminator(Terminator::Ret)
     }
 
-    pub(crate) fn new_blocks<const NUM: usize>(&mut self) -> [BasicBlockId; NUM] {
+    pub fn new_blocks<const NUM: usize>(&mut self) -> [BasicBlockId; NUM] {
         array::from_fn(|_| self.new_block())
     }
 
     #[inline]
-    pub(crate) fn new_blockbuilder(&mut self) -> BasicBlockId {
+    pub fn new_blockbuilder(&mut self) -> BasicBlockId {
         self.blockbuilders
             .push_and_get_key(BasicBlockBuilder::default())
     }
 
-    pub(crate) fn new_blockbuilders<const NUM: usize>(&mut self) -> [BasicBlockId; NUM] {
+    pub fn new_blockbuilders<const NUM: usize>(&mut self) -> [BasicBlockId; NUM] {
         array::from_fn(|_| self.new_blockbuilder())
     }
 
     #[inline]
-    pub(crate) fn new_block_with_terminator(&mut self, term: Terminator) -> BasicBlockId {
+    pub fn new_block_with_terminator(&mut self, term: Terminator) -> BasicBlockId {
         self.blocks.push_and_get_key(BasicBlock {
             insts: Vec::new(),
             term,
@@ -751,7 +750,7 @@ impl Body {
     }
 
     // Returns true if BasicBlock `a` dominates BasicBlock `b`; false otherwise
-    pub(crate) fn dominates(&self, a: BasicBlockId, b: BasicBlockId) -> bool {
+    pub fn dominates(&self, a: BasicBlockId, b: BasicBlockId) -> bool {
         let dom_tree = self.dominator_tree();
         let idom = &dom_tree.idom;
 
@@ -769,10 +768,7 @@ impl Body {
     }
 
     // Returns an iterator over the dominance frontier (DF) of a BasicBlock
-    pub(crate) fn dominance_frontier(
-        &self,
-        b: BasicBlockId,
-    ) -> impl Iterator<Item = BasicBlockId> + '_ {
+    pub fn dominance_frontier(&self, b: BasicBlockId) -> impl Iterator<Item = BasicBlockId> + '_ {
         let dom_tree = self.dominator_tree();
         let ret_frontier = dom_tree.frontiers[b.0 as usize].clone();
         ret_frontier.into_iter()
@@ -806,7 +802,7 @@ impl Body {
         frontiers
     }
 
-    pub(crate) fn dominator_tree(&self) -> &DomTree {
+    pub fn dominator_tree(&self) -> &DomTree {
         self.dominator_tree.get_or_init(|| {
             let cfg = self.build_cfg_vec();
             let dom_tree = self.build_dom_tree(&cfg);
@@ -818,7 +814,7 @@ impl Body {
         })
     }
 
-    pub(crate) fn predecessors(&self, block: BasicBlockId) -> &[BasicBlockId] {
+    pub fn predecessors(&self, block: BasicBlockId) -> &[BasicBlockId] {
         &self.predecessors.get_or_init(|| {
             let mut preds: TiVec<_, _> = vec![SmallVec::new(); self.blocks.len()].into();
             for (bb, block) in self.iter_blocks_enumerated() {
@@ -840,7 +836,7 @@ impl Body {
     //
     // TODO: Returning the old terminator may not be necessary
     #[inline]
-    pub(crate) fn set_terminator(&mut self, bb: BasicBlockId, term: Terminator) -> Terminator {
+    pub fn set_terminator(&mut self, bb: BasicBlockId, term: Terminator) -> Terminator {
         let builder_insts = std::mem::take(&mut self.blockbuilders[bb].insts);
 
         let block = BasicBlock {
@@ -855,7 +851,7 @@ impl Body {
 
     // Returns the terminator of a given block if it has been set, otherwise returns None.
     #[inline]
-    pub(crate) fn get_terminator(&mut self, bb: BasicBlockId) -> Option<Terminator> {
+    pub fn get_terminator(&mut self, bb: BasicBlockId) -> Option<Terminator> {
         if self.blocks[bb].set_term_called {
             Some(self.blocks[bb].term.clone())
         } else {
@@ -864,11 +860,11 @@ impl Body {
     }
 
     #[inline]
-    pub(crate) fn push_inst(&mut self, bb: BasicBlockId, inst: Inst) {
+    pub fn push_inst(&mut self, bb: BasicBlockId, inst: Inst) {
         self.blockbuilders[bb].insts.push(inst);
     }
 
-    pub(crate) fn resolve_prop(&mut self, bb: BasicBlockId, opnd: Operand) -> Projection {
+    pub fn resolve_prop(&mut self, bb: BasicBlockId, opnd: Operand) -> Projection {
         match opnd {
             Operand::Lit(lit) => Projection::Known(lit.as_atom()),
             Operand::Var(var) if var.projections.is_empty() => Projection::Computed(var.base),
@@ -921,7 +917,7 @@ impl Body {
         }
     }
 
-    pub(crate) fn coerce_to_lval(
+    pub fn coerce_to_lval(
         &mut self,
         bb: BasicBlockId,
         val: Operand,
@@ -942,18 +938,13 @@ impl Body {
         }
     }
 
-    pub(crate) fn push_tmp(
-        &mut self,
-        bb: BasicBlockId,
-        val: Rvalue,
-        parent: Option<DefId>,
-    ) -> VarId {
+    pub fn push_tmp(&mut self, bb: BasicBlockId, val: Rvalue, parent: Option<DefId>) -> VarId {
         let var = self.vars.push_and_get_key(VarKind::Temp { parent });
         self.push_inst(bb, Inst::Assign(Variable::new(var), val));
         var
     }
 
-    pub(crate) fn push_tmp_spanned(
+    pub fn push_tmp_spanned(
         &mut self,
         bb: BasicBlockId,
         val: Rvalue,
@@ -965,7 +956,7 @@ impl Body {
         self.push_tmp(bb, val, parent)
     }
 
-    pub(crate) fn set_call_facts(&mut self, location: Location, facts: CallFacts) {
+    pub fn set_call_facts(&mut self, location: Location, facts: CallFacts) {
         self.call_facts.insert(location, facts);
     }
 
@@ -986,7 +977,7 @@ impl Body {
     /// Shadowed declarations have different DefIds even when their names match.
     /// This groups binding references, not objects aliased by different bindings.
     /// The lazy index is valid only after lowering and variable rewriting finish.
-    pub(crate) fn binding_variables(&self, variable: &Variable) -> Option<&[VarId]> {
+    pub fn binding_variables(&self, variable: &Variable) -> Option<&[VarId]> {
         let binding = self.variable_binding(variable)?;
         let groups = self.binding_var_groups.get_or_init(|| {
             let mut groups = FxHashMap::<DefId, Vec<VarId>>::default();
@@ -1002,7 +993,7 @@ impl Body {
 
     /// Indexed reads over finalized IR, like the cached predecessor/dominator data.
     /// This is populated lazily by analyses, never during lowering or SSA rewriting.
-    pub(crate) fn assignments_to<'a>(
+    pub fn assignments_to<'a>(
         &'a self,
         variable: &Variable,
     ) -> impl Iterator<Item = (Location, &'a Rvalue)> + 'a {
@@ -1032,42 +1023,42 @@ impl Body {
         self.call_facts.get(&location)
     }
 
-    pub(crate) fn instruction_span(&self, location: Location) -> Option<Span> {
+    pub fn instruction_span(&self, location: Location) -> Option<Span> {
         self.instruction_spans.get(&location).copied()
     }
 
-    pub(crate) fn argument_span(&self, def: DefId) -> Option<Span> {
+    pub fn argument_span(&self, def: DefId) -> Option<Span> {
         self.argument_spans.get(&def).copied()
     }
 
     #[inline]
-    pub(crate) fn push_assign(&mut self, bb: BasicBlockId, var: Variable, val: Rvalue) {
+    pub fn push_assign(&mut self, bb: BasicBlockId, var: Variable, val: Rvalue) {
         self.blockbuilders[bb].insts.push(Inst::Assign(var, val));
     }
 
     #[inline]
-    pub(crate) fn push_expr(&mut self, bb: BasicBlockId, val: Rvalue) {
+    pub fn push_expr(&mut self, bb: BasicBlockId, val: Rvalue) {
         self.blockbuilders[bb].insts.push(Inst::Expr(val));
     }
 
     #[inline]
-    pub(crate) fn block(&self, bb: BasicBlockId) -> &BasicBlock {
+    pub fn block(&self, bb: BasicBlockId) -> &BasicBlock {
         &self.blocks[bb]
     }
 }
 
 impl Variable {
-    pub(crate) const THIS: Self = Self {
+    pub const THIS: Self = Self {
         base: Base::This,
         projections: SmallVec::new_const(),
     };
 
-    pub(crate) const SUPER: Self = Self {
+    pub const SUPER: Self = Self {
         base: Base::Super,
         projections: SmallVec::new_const(),
     };
 
-    pub(crate) fn as_var_id(&self) -> Option<VarId> {
+    pub fn as_var_id(&self) -> Option<VarId> {
         match self.base {
             Base::Var(var) => Some(var),
             _ => None,
@@ -1075,7 +1066,7 @@ impl Variable {
     }
 
     #[inline]
-    pub(crate) const fn new(var: VarId) -> Self {
+    pub const fn new(var: VarId) -> Self {
         Self {
             base: Base::Var(var),
             projections: SmallVec::new_const(),
@@ -1083,12 +1074,12 @@ impl Variable {
     }
 
     #[inline]
-    pub(crate) fn add_computed_var(&mut self, var: VarId) {
+    pub fn add_computed_var(&mut self, var: VarId) {
         self.projections.push(Projection::Computed(Base::Var(var)));
     }
 
     #[inline]
-    pub(crate) fn add_known(&mut self, lit: Atom) {
+    pub fn add_known(&mut self, lit: Atom) {
         self.projections.push(Projection::Known(lit));
     }
 }
@@ -1109,22 +1100,22 @@ impl Literal {
 }
 
 impl Rvalue {
-    pub(crate) fn with_literal(lit: Literal) -> Self {
+    pub fn with_literal(lit: Literal) -> Self {
         Rvalue::Read(Operand::Lit(lit))
     }
 
-    pub(crate) fn with_var(name: VarId) -> Self {
+    pub fn with_var(name: VarId) -> Self {
         Rvalue::Read(Operand::Var(Variable::new(name)))
     }
 
-    pub(crate) fn as_call(&self) -> Option<(&Operand, &[Operand])> {
+    pub fn as_call(&self) -> Option<(&Operand, &[Operand])> {
         match self {
             Rvalue::Call(callee, args) => Some((callee, args)),
             _ => None,
         }
     }
 
-    pub(crate) fn as_var(&self) -> Option<&Variable> {
+    pub fn as_var(&self) -> Option<&Variable> {
         match self {
             Rvalue::Read(Operand::Var(var)) => Some(var),
             _ => None,
@@ -1140,13 +1131,13 @@ impl Location {
 }
 
 impl Inst {
-    pub(crate) fn rvalue(&self) -> &Rvalue {
+    pub fn rvalue(&self) -> &Rvalue {
         match self {
             Inst::Assign(_, r) | Inst::Expr(r) => r,
         }
     }
 
-    pub(crate) fn rvalue_mut(&mut self) -> &mut Rvalue {
+    pub fn rvalue_mut(&mut self) -> &mut Rvalue {
         match self {
             Inst::Assign(_, r) | Inst::Expr(r) => r,
         }
@@ -1154,15 +1145,15 @@ impl Inst {
 }
 
 impl Operand {
-    pub(crate) const UNDEF: Self = Self::Lit(Literal::Undef);
+    pub const UNDEF: Self = Self::Lit(Literal::Undef);
 
     #[inline]
-    pub(crate) fn with_literal(lit: Literal) -> Self {
+    pub fn with_literal(lit: Literal) -> Self {
         Self::Lit(lit)
     }
 
     #[inline]
-    pub(crate) const fn with_var(name: VarId) -> Self {
+    pub const fn with_var(name: VarId) -> Self {
         Self::Var(Variable::new(name))
     }
 }

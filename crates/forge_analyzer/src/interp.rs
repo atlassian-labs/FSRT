@@ -28,8 +28,8 @@ use crate::{
     checkers::IntrinsicArguments,
     definitions::{Const, DefId, Environment, Value},
     ir::{
-        Base, BasicBlock, BasicBlockId, Body, Inst, Intrinsic, Location, Operand, Projection,
-        Rvalue, STARTING_BLOCK, Successors, VarId, Variable,
+        Base, BasicBlock, BasicBlockId, Body, Inst, Intrinsic, Location, Operand, Rvalue,
+        STARTING_BLOCK, Successors, VarId, Variable,
     },
     worklist::WorkList,
 };
@@ -42,7 +42,7 @@ pub type DefinitionAnalysisMapProjection = BTreeMap<(DefId, VarId, ProjectionVec
 
 pub type DefinitionAnalysisMap = FxHashMap<(DefId, VarId), Value>;
 
-pub type ProjectionVec = SmallVec<[Projection; 1]>;
+pub use crate::ir::ProjectionVec;
 
 type PendingArguments = (DefId, Location, Vec<Value>);
 

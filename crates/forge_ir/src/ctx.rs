@@ -24,7 +24,7 @@ create_newtype! {
 
 impl BasicBlockId {
     #[inline]
-    pub(crate) fn to_bits(self) -> u32 {
+    pub fn to_bits(self) -> u32 {
         self.0
     }
 }
@@ -40,11 +40,11 @@ pub const UNKNOWN_MODULE: ModId = ModId(u32::MAX);
 #[derive(Clone, Debug)]
 pub struct AppCtx {
     // Map from import Id -> module name
-    pub(crate) import_ids: FxHashMap<Id, Id>,
-    pub(crate) file_resolver: ForgeResolver,
+    pub import_ids: FxHashMap<Id, Id>,
+    pub file_resolver: ForgeResolver,
 
-    pub(crate) path_ids: FxHashMap<PathBuf, ModId>,
-    pub(crate) modules: TiVec<ModId, Module>,
+    pub path_ids: FxHashMap<PathBuf, ModId>,
+    pub modules: TiVec<ModId, Module>,
 }
 
 impl AppCtx {

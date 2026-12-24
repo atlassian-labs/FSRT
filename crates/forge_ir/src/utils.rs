@@ -1,5 +1,4 @@
-use crate::interp::ProjectionVec;
-use crate::ir::Projection;
+use crate::ir::{Projection, ProjectionVec};
 use crate::{
     definitions::{CalleeRef, Const, DefId, Value},
     ir::{Literal, Operand, VarKind},
