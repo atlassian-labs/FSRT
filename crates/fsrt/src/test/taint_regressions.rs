@@ -28,7 +28,8 @@ fn prototype_pollution_found(body: &str) -> bool {
         .unwrap();
     let module = lowered.ctx.modid_from_path(&path).unwrap();
     let entry = lowered.env.module_export(module, "run").unwrap();
-    let factory = crate::interpreter::InterpreterFactory::new(&lowered.env, vec![], None);
+    let factory =
+        forge_analyzer::interp::factory::InterpreterFactory::new(&lowered.env, vec![], None);
     let mut interp = factory.create::<PrototypePollutionChecker>(false);
     let mut checker = PrototypePollutionChecker;
     interp

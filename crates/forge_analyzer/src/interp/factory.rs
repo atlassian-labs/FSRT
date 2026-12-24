@@ -1,9 +1,5 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, hint::black_box};
 
-use forge_analyzer::{
-    definitions::Environment,
-    interp::{Interp, Runner},
-};
 use forge_permission_resolver::{
     permissions_cache::CacheConfig,
     permissions_resolver::{
@@ -15,6 +11,17 @@ use forge_permission_resolver::{
     permissions_resolver_compass::CompassPermissionResolver,
 };
 use regex::Regex;
+
+use super::{Interp, Runner};
+use crate::{
+    arbitrary_code_execution::ArbitraryCodeExecutionChecker,
+    checkers::{
+        AuthHeaderChecker, AuthZChecker, AuthenticateChecker, PermissionChecker, SecretChecker,
+        SecretLoggingChecker,
+    },
+    definitions::Environment,
+    sql_injection::SqlInjectionChecker,
+};
 
 type RestPermissions = (PermissionHashMap, HashMap<String, Regex>);
 
@@ -44,14 +51,14 @@ impl PermissionResolvers {
 }
 
 /// Shared inputs for interpreters, each of which keeps its own checker state.
-pub(crate) struct InterpreterFactory<'env> {
+pub struct InterpreterFactory<'env> {
     env: &'env Environment,
     permissions: Vec<String>,
     resolvers: PermissionResolvers,
 }
 
 impl<'env> InterpreterFactory<'env> {
-    pub(crate) fn new(
+    pub fn new(
         env: &'env Environment,
         permissions: Vec<String>,
         permission_cache: Option<&CacheConfig>,
@@ -65,7 +72,7 @@ impl<'env> InterpreterFactory<'env> {
         }
     }
 
-    pub(crate) fn create<'cx, C: Runner<'cx>>(&'cx self, call_uncalled: bool) -> Interp<'cx, C> {
+    pub fn create<'cx, C: Runner<'cx>>(&'cx self, call_uncalled: bool) -> Interp<'cx, C> {
         let resolvers = &self.resolvers;
         Interp::new(
             self.env,
@@ -88,3 +95,36 @@ impl<'env> InterpreterFactory<'env> {
         )
     }
 }
+
+/// Compiles the interpreter of every checker in this crate, so that at `opt-level = 0`, where
+/// rustc shares generics between crates, dependents link these copies instead of generating them
+/// again. A checker missing from the list still works; it only makes `fsrt` slower to build.
+macro_rules! instantiate_interpreters {
+    ($($checker:ty),* $(,)?) => {
+        #[doc(hidden)]
+        pub fn instantiate_interpreters<'cx>(factory: &'cx InterpreterFactory<'_>) {
+            $({
+                // Only a function pointer makes the compiler generate a method's code.
+                let interp: Interp<'cx, $checker> = factory.create(false);
+                black_box(Interp::<'cx, $checker>::run_checker as fn(_, _, _, _, _) -> _);
+                black_box(
+                    Interp::<'cx, $checker>::run_checker_with_contract
+                        as fn(_, _, _, _, _, _) -> _,
+                );
+                black_box(Interp::<'cx, $checker>::check_function as fn(_, _, _, _, _) -> _);
+                drop(interp);
+            })*
+        }
+    };
+}
+
+instantiate_interpreters!(
+    ArbitraryCodeExecutionChecker,
+    AuthHeaderChecker,
+    AuthZChecker,
+    AuthenticateChecker,
+    PermissionChecker<'cx>,
+    SecretChecker,
+    SecretLoggingChecker,
+    SqlInjectionChecker,
+);

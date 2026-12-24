@@ -3,7 +3,6 @@
 mod commands;
 mod forge_project;
 mod imports;
-mod interpreter;
 #[cfg(test)]
 mod test;
 
@@ -28,6 +27,7 @@ use forge_analyzer::{
     },
     ctx::ModId,
     definitions::{DefId, PackageData},
+    interp::factory::InterpreterFactory,
     reporter::{CoverageNote, Report, Reporter},
     sql_injection::SqlInjectionChecker,
 };
@@ -35,7 +35,6 @@ use forge_analyzer::{
 use crate::{
     commands::Command,
     forge_project::{ForgeProjectFromDir, ForgeProjectTrait, find_manifest_path},
-    interpreter::InterpreterFactory,
 };
 use forge_loader::manifest::{self, Entrypoint};
 use walkdir::WalkDir;
