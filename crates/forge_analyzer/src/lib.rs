@@ -10,4 +10,5 @@ pub mod reporter;
 pub mod sql_injection;
 pub mod taint;
 pub mod utils;
+mod visit;
 pub mod worklist;

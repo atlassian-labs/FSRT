@@ -10,6 +10,7 @@ use std::{borrow::Borrow, fmt, mem};
 use std::{env, string};
 
 use crate::utils::{calls_method, eq_prop_name};
+use crate::visit::{Visit, VisitWith, noop_visit_type};
 use forge_file_resolver::{FileResolver, ForgeResolver};
 use forge_permission_resolver::permissions_resolver::{PermMap, RequestType};
 use forge_utils::{FxHashMap, create_newtype};
@@ -45,7 +46,6 @@ use swc_core::{
         },
         atoms::Atom,
         utils::ident::IdentLike,
-        visit::{Visit, VisitWith, noop_visit_type},
     },
 };
 use tracing::{debug, field::debug, info, instrument, warn};
