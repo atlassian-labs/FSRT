@@ -479,3 +479,116 @@ export function scramble(value) { return AES.encrypt(value, "fixture-key"); }"#,
         "wrapper with a same-stem sibling"
     );
 }
+
+const RESOLVER_MODULE: &str = r#"import Resolver from "@forge/resolver";
+import api, { route } from "@forge/api";
+const resolver = new Resolver();
+resolver.define("get", async (req) => {
+  const r = await api.asApp().requestJira(route`/rest/api/3/issue/${req.payload.key}`);
+  return r.json();
+});
+export const handler = resolver.getDefinitions();
+"#;
+
+const SAFE_HELPER: &str = r#"export async function fetchIssue(key) {
+  return { key };
+}
+"#;
+
+#[test]
+fn handler_reexported_from_a_folder_beside_src_is_reported() {
+    let app = App::new("folder-handler");
+    app.write("src/index.js", r#"export { handler } from "../backend";"#)
+        .write("backend/index.js", RESOLVER_MODULE);
+    assert_eq!(app.findings(), 1);
+}
+
+#[test]
+fn helper_imported_from_a_folder_beside_src_is_reported() {
+    for import in ["../lib", "../lib/"] {
+        let app = App::new("folder-helper");
+        app.write("src/index.js", &entry(FETCH_ENTRY, import))
+            .write("lib/index.ts", FETCH_HELPER);
+        assert_eq!(app.findings(), 1, "{import}");
+    }
+}
+
+#[test]
+fn guard_imported_from_a_folder_beside_src_clears_the_request() {
+    let app = App::new("folder-guard");
+    app.write("src/index.js", &entry(GUARDED_ENTRY, "../lib"))
+        .write("lib/index.js", GUARD);
+    assert_eq!(app.findings(), 0);
+}
+
+#[test]
+fn dotted_file_names_beside_src_are_read() {
+    let app = App::new("dotted-helper");
+    app.write("src/index.js", &entry(FETCH_ENTRY, "../lib/issue.service"))
+        .write("lib/issue.service.ts", FETCH_HELPER);
+    assert_eq!(app.findings(), 1);
+
+    let app = App::new("dotted-guard");
+    app.write("src/index.js", &entry(GUARDED_ENTRY, "../lib/admin.guard"))
+        .write("lib/admin.guard.js", GUARD);
+    assert_eq!(app.findings(), 0);
+}
+
+#[test]
+fn file_beside_src_wins_over_a_folder_of_the_same_name() {
+    let app = App::new("file-over-folder");
+    app.write("src/index.js", &entry(FETCH_ENTRY, "../lib"))
+        .write("lib.js", FETCH_HELPER)
+        .write("lib/index.js", SAFE_HELPER);
+    assert_eq!(app.findings(), 1);
+
+    let app = App::new("file-over-folder-swapped");
+    app.write("src/index.js", &entry(FETCH_ENTRY, "../lib"))
+        .write("lib.js", SAFE_HELPER)
+        .write("lib/index.js", FETCH_HELPER);
+    assert_eq!(app.findings(), 0);
+}
+
+#[test]
+fn dotted_file_beside_src_wins_over_a_folder_of_the_same_name() {
+    let app = App::new("dotted-over-folder");
+    app.write("src/index.js", &entry(FETCH_ENTRY, "../lib/issue.service"))
+        .write("lib/issue.service.js", SAFE_HELPER)
+        .write("lib/issue.service/index.js", FETCH_HELPER);
+    assert_eq!(app.findings(), 0);
+}
+
+#[test]
+fn folder_indexes_and_dotted_names_are_followed_through_several_hops() {
+    let app = App::new("several-hops");
+    app.write("src/index.js", r#"export { handler } from "../backend";"#)
+        .write("backend/index.js", r#"export * from "./resolvers";"#)
+        .write(
+            "backend/resolvers/index.js",
+            r#"export { handler } from "./issue.resolver";"#,
+        )
+        .write("backend/resolvers/issue.resolver.js", RESOLVER_MODULE);
+    assert_eq!(app.findings(), 1);
+}
+
+#[test]
+fn folder_without_an_index_adds_nothing() {
+    let app = App::new("folder-without-index");
+    app.write("src/index.js", &entry(FETCH_ENTRY, "../lib"))
+        .write("lib/main.js", FETCH_HELPER);
+    assert_eq!(app.findings(), 0);
+}
+
+#[test]
+fn folder_indexes_and_dotted_names_in_unread_places_are_still_not_read() {
+    for (import, file) in [
+        ("../node_modules/lib", "node_modules/lib/index.js"),
+        ("../.cache/lib", ".cache/lib/index.js"),
+        ("../lib/vendor.min", "lib/vendor.min.js"),
+    ] {
+        let app = App::new("unread-places");
+        app.write("src/index.js", &entry(FETCH_ENTRY, import))
+            .write(file, FETCH_HELPER);
+        assert_eq!(app.findings(), 0, "{import}");
+    }
+}

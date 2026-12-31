@@ -385,8 +385,8 @@ fn imports_are_resolved_with_the_resolvers_rules() {
 
     assert_eq!(
         app.read_outside_src(),
-        ["lib/prefers-js.js"],
-        "minified builds, packages, folders and the like are skipped, and only the first of a file's extensions the resolver would pick is read"
+        ["lib/is-a-folder/index.js", "lib/prefers-js.js"],
+        "minified builds, packages and the like are skipped, a folder's index is read as the resolver reads it, and only the first of a file's extensions the resolver would pick is read"
     );
 }
 

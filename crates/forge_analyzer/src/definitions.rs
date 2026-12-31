@@ -21,7 +21,7 @@ use swc_core::ecma::visit::AstParentNodeRef::Null;
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use smallvec::{SmallVec, smallvec};
-use swc_core::ecma::ast::{MethodKind, PrivateMethod};
+use swc_core::ecma::ast::{MethodKind, PrivateMethod, TsExportAssignment};
 use swc_core::{
     common::{DUMMY_SP, Span, Spanned, SyntaxContext},
     ecma::{
@@ -33,18 +33,18 @@ use swc_core::{
             ExportDecl, ExportDefaultDecl, ExportDefaultExpr, ExportNamedSpecifier,
             ExportSpecifier, Expr, ExprOrSpread, ExprStmt, FnDecl, FnExpr, ForHead, ForInStmt,
             ForOfStmt, ForStmt, Function, Id, Ident, IdentName, IfStmt, Import, ImportDecl,
-            ImportDefaultSpecifier, ImportNamedSpecifier, ImportStarAsSpecifier, JSXAttrName,
-            JSXAttrOrSpread, JSXAttrValue, JSXElement, JSXElementChild, JSXElementName, JSXExpr,
-            JSXExprContainer, JSXFragment, JSXMemberExpr, JSXNamespacedName, JSXObject,
-            JSXSpreadChild, JSXText, KeyValuePatProp, KeyValueProp, LabeledStmt, Lit, MemberExpr,
-            MemberProp, MetaPropExpr, MethodProp, Module, ModuleDecl, ModuleExportName, ModuleItem,
-            NamedExport, NewExpr, Number, ObjectLit, ObjectPat, ObjectPatProp, OptCall,
-            OptChainBase, OptChainExpr, Param, ParenExpr, Pat, PrivateName, Prop, PropName,
-            PropOrSpread, RestPat, ReturnStmt, SeqExpr, SimpleAssignTarget, Stmt, Str, Super,
-            SuperProp, SuperPropExpr, SwitchStmt, TaggedTpl, ThisExpr, ThrowStmt, Tpl, TplElement,
-            TryStmt, TsAsExpr, TsConstAssertion, TsInstantiation, TsNonNullExpr, TsSatisfiesExpr,
-            TsTypeAssertion, UnaryExpr, UpdateExpr, VarDecl, VarDeclOrExpr, VarDeclarator,
-            WhileStmt, WithStmt, YieldExpr,
+            ImportDefaultSpecifier, ImportNamedSpecifier, ImportSpecifier, ImportStarAsSpecifier,
+            JSXAttrName, JSXAttrOrSpread, JSXAttrValue, JSXElement, JSXElementChild,
+            JSXElementName, JSXExpr, JSXExprContainer, JSXFragment, JSXMemberExpr,
+            JSXNamespacedName, JSXObject, JSXSpreadChild, JSXText, KeyValuePatProp, KeyValueProp,
+            LabeledStmt, Lit, MemberExpr, MemberProp, MetaPropExpr, MethodProp, Module, ModuleDecl,
+            ModuleExportName, ModuleItem, NamedExport, NewExpr, Number, ObjectLit, ObjectPat,
+            ObjectPatProp, OptCall, OptChainBase, OptChainExpr, Param, ParenExpr, Pat, PrivateName,
+            Prop, PropName, PropOrSpread, RestPat, ReturnStmt, SeqExpr, SimpleAssignTarget, Stmt,
+            Str, Super, SuperProp, SuperPropExpr, SwitchStmt, TaggedTpl, ThisExpr, ThrowStmt, Tpl,
+            TplElement, TryStmt, TsAsExpr, TsConstAssertion, TsInstantiation, TsNonNullExpr,
+            TsSatisfiesExpr, TsTypeAssertion, UnaryExpr, UpdateExpr, VarDecl, VarDeclOrExpr,
+            VarDeclarator, WhileStmt, WithStmt, YieldExpr,
         },
         atoms::Atom,
         utils::{function, ident::IdentLike},
@@ -166,6 +166,7 @@ pub fn run_resolver(
             curr_mod,
             exports: vec![],
             default: None,
+            imported: HashSet::default(),
         };
         module.visit_children_with(&mut export_collector);
         let mod_id = environment
@@ -177,6 +178,11 @@ pub fn run_resolver(
             debug_assert_eq!(def_id, None, "def_id shouldn't be set");
         }
     }
+
+    environment.reexports = modules
+        .iter_enumerated()
+        .map(|(curr_mod, module)| collect_reexports(curr_mod, module, file_resolver))
+        .collect();
 
     // The following two for loops iterate through the imported modules of the file.
     let mut foreign = TiVec::default();
@@ -672,6 +678,7 @@ pub struct Environment {
     pub global: TiVec<ModId, DefId>,
     pub defs: Definitions,
     default_exports: FxHashMap<ModId, DefId>,
+    reexports: TiVec<ModId, ReExports>,
     pub resolver: ResolverTable,
     pub all_strings: Vec<String>,
     /// `(resolver, object)` for each `makeResolver(object)` call, whose members are
@@ -719,6 +726,116 @@ impl Visit for InvocationBindingValidator<'_> {
     }
 }
 
+/// How deep [`Environment::resolve_export`] follows re-exports before giving up.
+/// This is what keeps a circular `export { x } from` chain from looping forever.
+const MAX_REEXPORT_DEPTH: u8 = 8;
+
+/// The re-exports a module declares, with the module each one forwards to already resolved
+/// through the file resolver. Specifiers whose source file is unknown are dropped.
+#[derive(Debug, Clone, Default)]
+struct ReExports {
+    /// `export { orig as exported } from './m'` and `import { orig as l } from './m'; export { l as exported }`
+    named: Vec<ReExportedName>,
+    /// `export * from './m'`
+    star: Vec<ModId>,
+}
+
+#[derive(Debug, Clone)]
+struct ReExportedName {
+    exported: Atom,
+    target: ModId,
+    orig: Atom,
+}
+
+fn module_export_name(name: &ModuleExportName) -> Atom {
+    match name {
+        ModuleExportName::Ident(ident) => ident.sym.clone(),
+        ModuleExportName::Str(s) => s.value.clone(),
+    }
+}
+
+/// Finds the forwarding exports of `module`:
+/// `export { x } from './y'`, `export * from './y'` and `import { x } from './y'; export { x }`.
+fn collect_reexports(curr_mod: ModId, module: &Module, file_resolver: &ForgeResolver) -> ReExports {
+    let resolve = |src: &Str| {
+        file_resolver
+            .resolve_import(curr_mod.into(), &*src.value)
+            .ok()
+            .map(ModId::from)
+    };
+    // local name -> (module it was imported from, name it has there)
+    let mut imported: FxHashMap<Atom, (ModId, Atom)> = FxHashMap::default();
+    for item in &module.body {
+        let ModuleItem::ModuleDecl(ModuleDecl::Import(import)) = item else {
+            continue;
+        };
+        if import.type_only {
+            continue;
+        }
+        let Some(target) = resolve(&import.src) else {
+            continue;
+        };
+        for specifier in &import.specifiers {
+            match specifier {
+                ImportSpecifier::Named(named) if !named.is_type_only => {
+                    let orig = named
+                        .imported
+                        .as_ref()
+                        .map_or_else(|| named.local.sym.clone(), module_export_name);
+                    imported.insert(named.local.sym.clone(), (target, orig));
+                }
+                ImportSpecifier::Default(default) => {
+                    imported.insert(default.local.sym.clone(), (target, "default".into()));
+                }
+                ImportSpecifier::Named(_) | ImportSpecifier::Namespace(_) => {}
+            }
+        }
+    }
+
+    let mut reexports = ReExports::default();
+    for item in &module.body {
+        let ModuleItem::ModuleDecl(decl) = item else {
+            continue;
+        };
+        match decl {
+            ModuleDecl::ExportAll(all) if !all.type_only => {
+                reexports.star.extend(resolve(&all.src));
+            }
+            ModuleDecl::ExportNamed(named) if !named.type_only => {
+                let source = named.src.as_deref().map(resolve);
+                for specifier in &named.specifiers {
+                    let ExportSpecifier::Named(specifier) = specifier else {
+                        continue;
+                    };
+                    if specifier.is_type_only {
+                        continue;
+                    }
+                    let orig = module_export_name(&specifier.orig);
+                    let exported = specifier
+                        .exported
+                        .as_ref()
+                        .map_or_else(|| orig.clone(), module_export_name);
+                    let forwarded = match &source {
+                        // `export { orig as exported } from './m'`
+                        Some(target) => target.map(|target| (target, orig)),
+                        // `export { local as exported }` of an imported binding
+                        None => imported.get(&orig).cloned(),
+                    };
+                    if let Some((target, orig)) = forwarded {
+                        reexports.named.push(ReExportedName {
+                            exported,
+                            target,
+                            orig,
+                        });
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    reexports
+}
+
 struct ImportCollector<'cx> {
     resolver: &'cx mut Environment,
     file_resolver: &'cx ForgeResolver,
@@ -733,6 +850,9 @@ struct ExportCollector<'cx> {
     curr_mod: ModId,
     exports: Vec<(Atom, DefId)>,
     default: Option<DefId>,
+    /// Local names bound by this module's imports. An `export { x }` of one of them is a
+    /// re-export, which [`collect_reexports`] forwards, not an export of this module.
+    imported: HashSet<Id>,
 }
 
 struct GlobalCollector<'cx> {
@@ -4154,6 +4274,46 @@ impl ExportCollector<'_> {
         defid
     }
 
+    /// Exports the module-scope binding `local` as `name`. The binding is keyed by `Id`, so a
+    /// same-named variable in an inner scope is never picked up, and the declaration may come
+    /// after the export.
+    fn export_binding(&mut self, name: Atom, local: Id) -> DefId {
+        let defid = self.res_table.get_or_insert_sym(local, self.curr_mod);
+        self.exports.push((name, defid));
+        defid
+    }
+
+    /// `{ a, b: c }` exports `a` and `b`, naming the bindings `a` and `c`.
+    fn export_object_members(&mut self, object: &ObjectLit) {
+        for prop in &object.props {
+            let PropOrSpread::Prop(prop) = prop else {
+                continue;
+            };
+            match &**prop {
+                Prop::Shorthand(ident) if !self.imported.contains(&ident.to_id()) => {
+                    self.export_binding(ident.sym.clone(), ident.to_id());
+                }
+                Prop::KeyValue(KeyValueProp { key, value }) => {
+                    if let (Some(name), Expr::Ident(local)) = (key.as_symbol(), &**value)
+                        && !self.imported.contains(&local.to_id())
+                    {
+                        self.export_binding(name, local.to_id());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// `exports.name = local`. An imported `local` stays an opaque export.
+    fn export_local_as(&mut self, name: Atom, local: &Ident) {
+        if self.imported.contains(&local.to_id()) {
+            self.add_export(DefRes::Undefined, name.to_id());
+        } else {
+            self.export_binding(name, local.to_id());
+        }
+    }
+
     fn add_default(&mut self, def: DefRes, id: Option<Id>) -> DefId {
         let defid = match id {
             Some(id) => self.res_table.add_sym(def, id, self.curr_mod),
@@ -4388,8 +4548,12 @@ impl Visit for ExportCollector<'_> {
                 self.add_export(DefRes::Function(()), ident);
             }
             Decl::Var(vardecls) => {
-                let VarDecl { decls, .. } = &**vardecls;
-                //decls.iter().for_each(|var| self.visit_var_declarator(var));
+                // TODO: handle other kinds of destructuring patterns
+                for decl in &vardecls.decls {
+                    if let Pat::Ident(BindingIdent { id, .. }) = &decl.name {
+                        self.add_export(DefRes::Undefined, id.to_id());
+                    }
+                }
             }
             Decl::Using(_)
             | Decl::TsInterface(_)
@@ -4424,6 +4588,7 @@ impl Visit for ExportCollector<'_> {
                                 .exported_names
                                 .insert((ident.sym.clone(), self.curr_mod), default_id);
                         }
+                        Expr::Object(object) => self.export_object_members(object),
                         _ => {}
                     }
                 }
@@ -4438,40 +4603,68 @@ impl Visit for ExportCollector<'_> {
                     Expr::Class(_) => {
                         self.add_export(DefRes::Class(()), ident_property.sym.to_id());
                     }
-                    Expr::Ident(ident) => {
-                        let export_defid =
-                            self.add_export(DefRes::Undefined, ident_property.sym.to_id());
-                        self.res_table
-                            .exported_names
-                            .insert((ident.sym.clone(), self.curr_mod), export_defid);
-                    }
+                    Expr::Ident(local) => self.export_local_as(ident_property.sym.clone(), local),
                     _ => {}
                 }
             }
-        }
-        n.visit_children_with(self);
-    }
-
-    fn visit_var_declarator(&mut self, n: &VarDeclarator) {
-        // TODO: handle other kinds of destructuring patterns
-        if let Pat::Ident(BindingIdent { id, .. }) = &n.name {
-            let id = id.to_id();
-            self.add_export(DefRes::Undefined, id);
+        } else if let Some((name, local)) = module_exports_member_assign(n) {
+            // `module.exports.x = local`
+            self.export_local_as(name, local);
         }
         n.visit_children_with(self);
     }
 
     fn visit_named_export(&mut self, n: &NamedExport) {
-        if n.type_only {
+        // `export { x } from './m'` is a re-export, followed by `collect_reexports`
+        if n.type_only || n.src.is_some() {
             return;
         }
         for export in &n.specifiers {
-            match export {
-                ExportSpecifier::Namespace(_) => {}
-                ExportSpecifier::Default(_) => {}
-                ExportSpecifier::Named(n) => {}
+            let ExportSpecifier::Named(ExportNamedSpecifier {
+                orig,
+                exported,
+                is_type_only: false,
+                ..
+            }) = export
+            else {
+                continue;
+            };
+            let ModuleExportName::Ident(local) = orig else {
+                continue;
+            };
+            if self.imported.contains(&local.to_id()) {
+                continue;
+            }
+            let name = export_name_to_jsword(exported.as_ref().unwrap_or(orig));
+            if &*name == "default" {
+                continue;
+            }
+            self.export_binding(name, local.to_id());
+        }
+    }
+
+    fn visit_module_items(&mut self, items: &[ModuleItem]) {
+        // imports are hoisted, so they may follow the export that names them
+        for item in items {
+            if let ModuleItem::ModuleDecl(ModuleDecl::Import(import)) = item {
+                for specifier in &import.specifiers {
+                    let local = match specifier {
+                        ImportSpecifier::Named(s) => &s.local,
+                        ImportSpecifier::Default(s) => &s.local,
+                        ImportSpecifier::Namespace(s) => &s.local,
+                    };
+                    self.imported.insert(local.to_id());
+                }
             }
         }
+        items.visit_children_with(self);
+    }
+
+    fn visit_ts_export_assignment(&mut self, n: &TsExportAssignment) {
+        if let Expr::Object(object) = &*n.expr {
+            self.export_object_members(object);
+        }
+        n.visit_children_with(self);
     }
 
     fn visit_export_all(&mut self, _: &ExportAll) {}
@@ -4487,23 +4680,6 @@ impl Visit for ExportCollector<'_> {
             DefaultDecl::TsInterfaceDecl(_) => {}
         }
         n.decl.visit_children_with(self);
-    }
-
-    fn visit_export_named_specifier(&mut self, n: &ExportNamedSpecifier) {
-        if let ModuleExportName::Ident(ident) = &n.orig {
-            let export_defid = self.add_export(DefRes::Undefined, ident.to_id());
-            self.res_table
-                .exported_names
-                .insert((ident.sym.clone(), self.curr_mod), export_defid);
-        } else {
-            let orig_id = n.orig.as_id();
-            let orig = self.add_export(DefRes::default(), orig_id);
-            if let Some(id) = &n.exported {
-                let exported_id = id.as_id();
-                self.add_export(DefRes::ExportAlias(orig), exported_id);
-            }
-            n.visit_children_with(self)
-        }
     }
 
     fn visit_export_default_expr(&mut self, n: &ExportDefaultExpr) {
@@ -4524,6 +4700,24 @@ fn ident_from_assign_expr(n: &AssignExpr) -> Option<Ident> {
         return Some(ident.clone());
     }
     None
+}
+
+/// `module.exports.name = local`, as `(name, local)`.
+fn module_exports_member_assign(n: &AssignExpr) -> Option<(Atom, &Ident)> {
+    let member = mem_expr_from_assign(n)?;
+    let MemberProp::Ident(name) = &member.prop else {
+        return None;
+    };
+    let Expr::Member(object) = &*member.obj else {
+        return None;
+    };
+    let (Expr::Ident(module), MemberProp::Ident(exports)) = (&*object.obj, &object.prop) else {
+        return None;
+    };
+    let Expr::Ident(local) = &*n.right else {
+        return None;
+    };
+    (module.sym == "module" && exports.sym == "exports").then(|| (name.sym.clone(), local))
 }
 
 fn mem_expr_from_assign(n: &AssignExpr) -> Option<&MemberExpr> {
@@ -4757,6 +4951,82 @@ impl Environment {
             }
         }
         defid
+    }
+
+    /// Finds what `module` exports as `name`, following `export { x } from`, `export *` and
+    /// `import { x } from; export { x }` into other modules.
+    ///
+    /// Mirrors ES module semantics where it matters for picking the right definition:
+    /// a module's own export wins over `export *`, `export *` never forwards `default`, and a
+    /// name supplied by two different `export *` sources is ambiguous and so resolves to nothing.
+    /// Following stops at [`MAX_REEXPORT_DEPTH`] and on cycles.
+    pub fn resolve_export(&self, module: ModId, name: &str) -> Option<DefId> {
+        self.resolve_export_inner(module, name, 0, &mut Vec::new())
+    }
+
+    fn resolve_export_inner(
+        &self,
+        module: ModId,
+        name: &str,
+        depth: u8,
+        visiting: &mut Vec<(ModId, String)>,
+    ) -> Option<DefId> {
+        if depth > MAX_REEXPORT_DEPTH || visiting.iter().any(|(m, n)| *m == module && n == name) {
+            return None;
+        }
+        // a module's own export always wins over `export *`, whatever its value
+        if let Some(def) = self.module_export(module, name) {
+            return Some(def);
+        }
+        let reexports = self.reexports.get(module)?;
+        visiting.push((module, name.to_owned()));
+        let resolved = self.resolve_forwarded_export(reexports, name, depth, visiting);
+        visiting.pop();
+        resolved
+    }
+
+    fn resolve_forwarded_export(
+        &self,
+        reexports: &ReExports,
+        name: &str,
+        depth: u8,
+        visiting: &mut Vec<(ModId, String)>,
+    ) -> Option<DefId> {
+        for forwarded in reexports.named.iter().filter(|r| *r.exported == *name) {
+            if let Some(def) =
+                self.resolve_export_inner(forwarded.target, &forwarded.orig, depth + 1, visiting)
+            {
+                return Some(def);
+            }
+        }
+        if name == "default" {
+            return None;
+        }
+        let mut found: Option<DefId> = None;
+        for &target in &reexports.star {
+            let Some(def) = self.resolve_export_inner(target, name, depth + 1, visiting) else {
+                continue;
+            };
+            match found {
+                None => found = Some(def),
+                Some(prev) if self.resolve_alias(prev) == self.resolve_alias(def) => {}
+                Some(_) => return None,
+            }
+        }
+        found
+    }
+
+    /// Whether a checker can start from `def`: it is a function body, or a resolver
+    /// with at least one registered callback.
+    pub fn is_analyzable_entry(&self, def: DefId) -> bool {
+        let def = self.resolve_alias(def);
+        self.def_ref(def).as_body().is_some() || !self.resolver_defs(def).is_empty()
+    }
+
+    /// Whether `def` is a value the definitions cannot see through, such as
+    /// `const renamed = registry.getDefinitions()`.
+    pub fn is_unresolved(&self, def: DefId) -> bool {
+        matches!(self.def_ref(self.resolve_alias(def)), DefKind::Undefined)
     }
 
     #[inline]
