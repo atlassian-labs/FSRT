@@ -45,8 +45,10 @@ and `AsyncGeneratorFunction` constructors, the `vm` module, and the
 value of any other kind reaches it through a second `constructor`, so
 `settings.constructor.constructor(input)` is reported while the single
 `constructor` of a non-function is `Object` or `Array` and
-`settings.constructor(input)` is not. The `constructor` of a global such as
-`Object` and of a member of an imported package is not a sink. Only
+`settings.constructor(input)` is not. The `constructor` of `Function` itself is
+reported, but the scanner does not report the `constructor` of another global
+such as `Object`, or of a member of an imported package, although it is also
+`Function` when the value is a function. Only
 `constructor` and `__proto__` continue the chain, so a property with another
 name ends it: `input.payload.constructor.constructor(input)` is not reported,
 while the same call on a variable that holds `input.payload` is. Arguments of

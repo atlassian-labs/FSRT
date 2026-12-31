@@ -302,8 +302,8 @@ enum Binding {
     /// A value that may hold a function, whose `constructor` property is the
     /// `Function` variant that built it and whose `__proto__` is its prototype.
     FunctionValue,
-    /// A value reached through a property, whose `constructor` property is the
-    /// function that built it.
+    /// An unresolved value whose properties are being accessed, whose
+    /// `constructor` property is the function that built it.
     Opaque,
     Sink(&'static str),
     /// A binding imported or required from a package, or a value reached
@@ -313,6 +313,15 @@ enum Binding {
     },
     /// A `pure_global_member`, such as `JSON.stringify`.
     Pure,
+}
+
+/// The property `name` of a function, when it leads to the `Function` constructor.
+fn function_property(name: &str) -> Option<Binding> {
+    match name {
+        "constructor" => Some(Binding::Sink("Function")),
+        "__proto__" => Some(Binding::Prototype),
+        _ => None,
+    }
 }
 
 /// Follow IR reads, including module captures and CommonJS destructuring. Only
@@ -394,26 +403,20 @@ fn binding(
     }
     // A declared function, closure or class is a value whose `constructor` is
     // the `Function` variant, so an alias of one reaches that variant through
-    // the read above. A write to the binding is resolved first.
+    // the read above, and an import of one through its export alias. A write to
+    // the binding is resolved first.
     if result.is_none()
-        && let VarKind::GlobalRef(def) | VarKind::LocalDef(def) = body.vars[id]
+        && let Some(def) = def
         && matches!(
-            env.def_ref(def),
+            env.def_ref(env.resolve_alias(def)),
             DefKind::Function(_) | DefKind::Closure(_) | DefKind::Class(_)
         )
     {
         result = Some(Binding::FunctionValue);
     }
-    // A property of a base the analysis did not resolve is classified by
-    // whether the base may hold a function. `key` stays in `seen` across the
-    // call so a chain of projected aliases is walked once.
+    // The base of a property access that the analysis did not resolve.
     if result.is_none() && !var.projections.is_empty() {
-        let may_hold_function = may_be_function(env, body, &Operand::with_var(id), seen);
-        result = Some(if may_hold_function {
-            Binding::FunctionValue
-        } else {
-            Binding::Opaque
-        });
+        result = Some(Binding::Opaque);
     }
     seen.remove(&key);
     for projection in &var.projections {
@@ -428,6 +431,13 @@ fn binding(
             Binding::Global(global) if global == "Object" || global == "Reflect" => {
                 (name == "getPrototypeOf").then_some(Binding::GetPrototypeOf)
             }
+            // `Function` and its variants are functions themselves, so
+            // `Function.constructor` and `Function.__proto__.constructor` are
+            // `Function`.
+            Binding::Global(global) if function_constructor(&global).is_some() => {
+                function_property(name)
+            }
+            Binding::Sink(sink) if function_constructor(sink).is_some() => function_property(name),
             Binding::ChildProcess => child_process_api(name).map(Binding::Sink),
             Binding::Vm => vm_api(name).map(Binding::Sink),
             // `Object.getPrototypeOf(function () {}).constructor` reaches the
@@ -435,8 +445,7 @@ fn binding(
             Binding::Prototype if name == "constructor" => Some(Binding::Sink("Function")),
             // `fn.constructor` and `fn.__proto__.constructor` reach the
             // `Function` variant that built `fn`.
-            Binding::FunctionValue if name == "constructor" => Some(Binding::Sink("Function")),
-            Binding::FunctionValue if name == "__proto__" => Some(Binding::Prototype),
+            Binding::FunctionValue => function_property(name),
             // The `constructor` of any other value is the function that built
             // it, so `[].constructor` is `Array` and
             // `[].constructor.constructor` is the `Function` variant.
@@ -446,8 +455,6 @@ fn binding(
             // and `[].__proto__.constructor.constructor` is the `Function`
             // variant.
             Binding::Opaque if name == "__proto__" => Some(Binding::Opaque),
-            // `Function.constructor` is `Function`.
-            Binding::Sink("Function") if name == "constructor" => Some(Binding::Sink("Function")),
             library @ Binding::Library { .. } => Some(library),
             _ => None,
         };
@@ -471,15 +478,18 @@ fn writes(body: &Body, id: VarId) -> impl Iterator<Item = &Rvalue> {
 }
 
 /// Whether `op` may hold a function: a function or arrow expression, which
-/// lowers to `undefined`, a binding to a declared function, closure or class,
-/// or a package import, whose value is opaque.
+/// lowers to `undefined`, a binding to a declared function, closure or class, an
+/// execution sink, or a package import, whose value is opaque.
 fn may_be_function(
     env: &Environment,
     body: &Body,
     op: &Operand,
     seen: &mut HashSet<(DefId, VarId)>,
 ) -> bool {
-    if matches!(binding(env, body, op, seen), Some(Binding::Library { .. })) {
+    if matches!(
+        binding(env, body, op, seen),
+        Some(Binding::Library { .. } | Binding::FunctionValue | Binding::Sink(_))
+    ) {
         return true;
     }
     let var = match op {
@@ -490,14 +500,6 @@ fn may_be_function(
     let (Some(id), Some(owner)) = (var.as_var_id(), body.owner()) else {
         return false;
     };
-    if let VarKind::GlobalRef(def) | VarKind::LocalDef(def) = body.vars[id]
-        && matches!(
-            env.def_ref(def),
-            DefKind::Function(_) | DefKind::Closure(_) | DefKind::Class(_)
-        )
-    {
-        return true;
-    }
     if !seen.insert((owner, id)) {
         return false;
     }

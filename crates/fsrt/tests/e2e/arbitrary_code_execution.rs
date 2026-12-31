@@ -796,8 +796,9 @@ fn a_constructor_that_is_not_called_with_a_source_is_not_reported() {
 }
 
 #[test]
-fn constructor_of_a_package_import_is_not_a_sink() {
-    // A member of an imported binding is classified as the package.
+fn constructor_of_a_package_import_is_not_reported() {
+    // A member of an imported binding is classified as the package, so its
+    // `constructor`, which is `Function` for a function, is missed.
     for value in ["readFileSync", "fs", "_"] {
         assert_execution_findings(
             &format!(
@@ -829,6 +830,119 @@ fn a_function_or_string_literal_receiver_loses_its_constructor_property() {
         "#
             ),
             0,
+        );
+    }
+}
+
+#[test]
+fn constructor_of_a_default_export_is_the_function_constructor() {
+    // The default export names a function declared earlier in its module.
+    assert_execution_findings(
+        r#"// src/index.js
+            import helper from './helper';
+            export function run(input) { helper.constructor(input.source); }
+            // src/helper.js
+            function helper() {}
+            export default helper;
+        "#,
+        1,
+    );
+}
+
+#[test]
+fn constructor_of_a_renamed_export_is_the_function_constructor() {
+    assert_execution_findings(
+        r#"// src/index.js
+            import { aliased } from './helper';
+            export function run(input) { aliased.constructor(input.source); }
+            // src/helper.js
+            function helper() {}
+            export { helper as aliased };
+        "#,
+        1,
+    );
+}
+
+#[test]
+#[ignore = "lowering does not resolve an import through `export { .. } from`"]
+fn constructor_of_a_reexported_function_is_the_function_constructor() {
+    assert_execution_findings(
+        r#"// src/index.js
+            import { helper } from './reexport';
+            export function run(input) { helper.constructor(input.source); }
+            // src/reexport.js
+            export { helper } from './helper';
+            // src/helper.js
+            export function helper() {}
+        "#,
+        1,
+    );
+}
+
+#[test]
+fn get_prototype_of_and_replace_recognize_function_value_bindings() {
+    for project in [
+        // Module-scope alias of a declared function passed to getPrototypeOf.
+        r#"// src/index.js
+            function declared() {}
+            const alias = declared;
+            export function run(input) {
+                Object.getPrototypeOf(alias).constructor(input.source);
+            }
+        "#,
+        // The constructor of a non-function is itself a function.
+        r#"// src/index.js
+            const settings = { mode: 'strict' };
+            export function run(input) {
+                Object.getPrototypeOf(settings.constructor).constructor(input.source);
+            }
+        "#,
+        // The constructor of a function is the `Function` constructor.
+        r#"// src/index.js
+            function declared() {}
+            export function run(input) {
+                Object.getPrototypeOf(declared.constructor).constructor(input.source);
+            }
+        "#,
+        // Module-scope alias of a function passed as a `replace` callback.
+        r#"// src/index.js
+            function load() { return fetch('/code'); }
+            const alias = load;
+            export function run() {
+                const template = 'return VALUE;';
+                eval(template.replace('VALUE', alias));
+            }
+        "#,
+    ] {
+        assert_execution_findings(project, 1);
+    }
+}
+
+#[test]
+fn constructor_of_a_function_constructor_is_the_function_constructor() {
+    // `Function` and its variants are functions, so their `constructor` and
+    // the `constructor` of their prototype are `Function`.
+    for callee in [
+        "Function.constructor",
+        "Function.__proto__.constructor",
+        "Alias.constructor",
+        "globalThis.Function.constructor",
+        "globalThis.Function.__proto__.constructor",
+        "globalThis.AsyncFunction.constructor",
+        "globalThis.AsyncFunction.__proto__.constructor",
+        "declared.constructor.__proto__.constructor",
+    ] {
+        assert_execution_findings(
+            &format!(
+                r#"// src/index.js
+            function declared() {{}}
+            const Alias = Function;
+            export function run(input) {{
+                {callee}(input.source);
+            }}
+        "#
+            ),
+            1,
         );
     }
 }
